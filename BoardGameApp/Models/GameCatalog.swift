@@ -132,6 +132,7 @@ enum GameCatalog {
         huesAndCues,
         jaipur,
         kingOfNewYork,
+        nextStationTokyo,
         parks,
         petiquette,
         scythe,
@@ -395,6 +396,15 @@ enum GameCatalog {
             .integer(key: "power_cards", label: "Power Cards"),
             .boolean(key: "superstar", label: "Superstar"),
             .boolean(key: "statue_of_liberty", label: "Statue of Liberty"),
+        ],
+    )
+
+    static let nextStationTokyo = GameDefinition(
+        slug: "next-station-tokyo", displayName: "Next Station: Tokyo", yearPublished: 2023,
+        identityOptions: [],
+        supportsTeams: false, supportsElimination: false,
+        endStateFields: [
+            .integer(key: "score", label: "Score"),
         ],
     )
 
