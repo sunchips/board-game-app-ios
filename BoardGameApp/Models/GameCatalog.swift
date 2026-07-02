@@ -404,6 +404,10 @@ enum GameCatalog {
         identityOptions: [],
         supportsTeams: false, supportsElimination: false,
         endStateFields: [
+            .integer(key: "line_score", label: "Line Score", min: 0),
+            .integer(key: "tourist_stamps", label: "Tourist Stamps", min: 0),
+            .integer(key: "green_loop_penalty", label: "Green Loop Penalty", min: 0, max: 24),
+            .integer(key: "interchange_score", label: "Interchange Score", min: 0),
             .integer(key: "score", label: "Score"),
         ],
     )
