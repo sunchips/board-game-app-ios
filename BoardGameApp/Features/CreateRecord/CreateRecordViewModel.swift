@@ -118,17 +118,21 @@ final class CreateRecordViewModel {
         Set(players.compactMap(\.savedPlayerID))
     }
 
+    /// Winners follow the player, not the position: a removed winner is
+    /// dropped and every later winner shifts down by the number of players
+    /// removed ahead of it. Cooperative games keep their team outcome.
     func removePlayer(at offsets: IndexSet) {
+        let teamHadWon = game.isCooperative && teamWon
+        let remainingWinners = winnerIndexes.compactMap { idx -> Int? in
+            guard players.indices.contains(idx), !offsets.contains(idx) else { return nil }
+            return idx - offsets.filter { $0 < idx }.count
+        }
         players.remove(atOffsets: offsets)
-        winnerIndexes = Set(winnerIndexes.compactMap { idx -> Int? in
-            guard idx < players.count else { return nil }
-            return idx
-        })
-        syncCooperativeWinners()
+        winnerIndexes = teamHadWon ? Set(players.indices) : Set(remainingWinners)
     }
 
     /// Maintain the all-or-nothing invariant for cooperative games as players
-    /// are added or removed: if any winner was marked, every player index is a
+    /// are added: if any winner was marked, every player index is a
     /// winner; otherwise none are. No-op for competitive games.
     private func syncCooperativeWinners() {
         guard game.isCooperative else { return }
