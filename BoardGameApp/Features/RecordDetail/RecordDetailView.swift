@@ -65,8 +65,11 @@ struct RecordDetailView: View {
                     ForEach(record.winners, id: \.self) { idx in
                         if idx < record.players.count {
                             let p = record.players[idx]
-                            Label(p.name, systemImage: "trophy.fill")
-                                .foregroundStyle(.yellow)
+                            Label {
+                                Text(p.name)
+                            } icon: {
+                                Image(systemName: "trophy.fill").foregroundStyle(.yellow)
+                            }
                         }
                     }
                 }
