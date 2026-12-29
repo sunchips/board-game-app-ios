@@ -14,3 +14,4 @@ BoardGameApp.xcodeproj/
 ## Secrets
 Config/Secrets.xcconfig
 !Config/Secrets.xcconfig.example
+Config/ExportOptions.plist
