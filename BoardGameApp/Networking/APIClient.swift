@@ -79,6 +79,16 @@ actor APIClient {
         try await sendNoContent(request: request)
     }
 
+    // MARK: - Stats
+
+    /// Computed by the server over every record the user has, or only those of
+    /// one game slug.
+    func getStats(game: String? = nil) async throws -> Stats {
+        var items: [URLQueryItem] = []
+        if let game, !game.isEmpty { items.append(.init(name: "game", value: game)) }
+        return try await send(request: buildRequest(path: "/api/stats", query: items))
+    }
+
     // MARK: - Saved players
 
     func listSavedPlayers() async throws -> [SavedPlayer] {
