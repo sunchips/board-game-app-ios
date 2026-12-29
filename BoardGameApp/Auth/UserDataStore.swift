@@ -43,20 +43,43 @@ final class UserDataStore {
     private static let recordsPageSize = 100
 
     private var session: AuthSession?
+    /// Changes whenever a session starts or ends. Async work captures it before
+    /// awaiting and drops its result if it no longer matches, so one user's
+    /// late response can't land in another user's (or a signed-out) store.
+    private(set) var sessionGeneration = 0
+
+    private let api: APIClient
+    private let snapshots: SnapshotCache
+
+    init(api: APIClient = .shared, snapshots: SnapshotCache = SnapshotCache()) {
+        self.api = api
+        self.snapshots = snapshots
+    }
 
     func attach(session: AuthSession?) async {
-        self.session = session
         guard let session else {
             clear()
             return
         }
+        resetState()
+        self.session = session
+        snapshots.removeAll(except: session.user.id)
         // Restore cached state synchronously first so the tabs render
         // immediately on relaunch instead of waiting on the network.
         loadSnapshot(for: session.user.id)
         await hydrate()
     }
 
+    /// End the session: forget everything in memory and on disk. Synchronous so
+    /// nothing is left behind by the time sign-out returns.
     func clear() {
+        session = nil
+        resetState()
+        snapshots.removeAll()
+    }
+
+    private func resetState() {
+        sessionGeneration += 1
         players = []
         records = []
         allRecordsLoaded = false
@@ -64,9 +87,9 @@ final class UserDataStore {
         playersLastLoadedAt = nil
         recordsLastLoadedAt = nil
         snapshotLoadedAt = nil
-        if let url = currentSnapshotURL() {
-            try? FileManager.default.removeItem(at: url)
-        }
+        isHydratingPlayers = false
+        isHydratingRecords = false
+        isLoadingMoreRecords = false
     }
 
     /// Kick off both fetches in parallel. Each tab observes its own loading
@@ -82,33 +105,43 @@ final class UserDataStore {
     }
 
     func refreshPlayers() async {
+        guard session != nil else { return }
+        let generation = sessionGeneration
         isHydratingPlayers = true
-        defer { isHydratingPlayers = false }
+        defer { if generation == sessionGeneration { isHydratingPlayers = false } }
         do {
-            let fetched = try await APIClient.shared.listSavedPlayers()
+            let fetched = try await api.listSavedPlayers()
+            guard generation == sessionGeneration else { return }
             players = fetched.sorted { $0.name.lowercased() < $1.name.lowercased() }
             playersLastLoadedAt = Date()
             saveSnapshot()
         } catch let apiError as APIError {
+            guard generation == sessionGeneration else { return }
             errorMessage = apiError.errorDescription
         } catch {
+            guard generation == sessionGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
 
     func refreshRecords(game: String? = nil) async {
+        guard session != nil else { return }
+        let generation = sessionGeneration
         isHydratingRecords = true
-        defer { isHydratingRecords = false }
+        defer { if generation == sessionGeneration { isHydratingRecords = false } }
         do {
             let limit = Self.initialRecordsPageSize
-            let fetched = try await APIClient.shared.listRecords(game: game, limit: limit)
+            let fetched = try await api.listRecords(game: game, limit: limit)
+            guard generation == sessionGeneration else { return }
             records = fetched
             allRecordsLoaded = fetched.count < limit
             recordsLastLoadedAt = Date()
             saveSnapshot()
         } catch let apiError as APIError {
+            guard generation == sessionGeneration else { return }
             errorMessage = apiError.errorDescription
         } catch {
+            guard generation == sessionGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -118,20 +151,24 @@ final class UserDataStore {
     /// or another page fetch is in flight.
     func loadMoreRecords() async {
         guard !isLoadingMoreRecords, !allRecordsLoaded, session != nil else { return }
+        let generation = sessionGeneration
         isLoadingMoreRecords = true
-        defer { isLoadingMoreRecords = false }
+        defer { if generation == sessionGeneration { isLoadingMoreRecords = false } }
         do {
             // The server doesn't support keyset pagination yet, so we ask for
             // the running total + one page and slice off what we already have.
             // Cheap until the user has thousands of records, at which point
             // server-side pagination becomes worth adding.
             let want = records.count + Self.recordsPageSize
-            let fetched = try await APIClient.shared.listRecords(game: nil, limit: want)
+            let fetched = try await api.listRecords(game: nil, limit: want)
+            guard generation == sessionGeneration else { return }
             allRecordsLoaded = fetched.count < want
             records = fetched
         } catch let apiError as APIError {
+            guard generation == sessionGeneration else { return }
             errorMessage = apiError.errorDescription
         } catch {
+            guard generation == sessionGeneration else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -175,12 +212,15 @@ final class UserDataStore {
     /// row was already gone, which we treat as success for the local store.
     @discardableResult
     func deleteRecord(id: UUID) async -> Bool {
+        let generation = sessionGeneration
         do {
-            try await APIClient.shared.deleteRecord(id: id)
+            try await api.deleteRecord(id: id)
+            guard generation == sessionGeneration else { return true }
             remove(recordID: id)
             saveSnapshot()
             return true
         } catch let apiError as APIError {
+            guard generation == sessionGeneration else { return false }
             if apiError.status == 404 {
                 remove(recordID: id)
                 saveSnapshot()
@@ -189,6 +229,7 @@ final class UserDataStore {
             errorMessage = apiError.errorDescription ?? "Couldn't delete record"
             return false
         } catch {
+            guard generation == sessionGeneration else { return false }
             errorMessage = error.localizedDescription
             return false
         }
@@ -214,21 +255,8 @@ final class UserDataStore {
         return d
     }()
 
-    private func snapshotURL(for userID: UUID) -> URL? {
-        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        return caches.appending(path: "snapshot-\(userID.uuidString).json")
-    }
-
-    private func currentSnapshotURL() -> URL? {
-        guard let userID = session?.user.id else { return nil }
-        return snapshotURL(for: userID)
-    }
-
     private func loadSnapshot(for userID: UUID) {
-        guard let url = snapshotURL(for: userID),
-              let data = try? Data(contentsOf: url),
+        guard let data = snapshots.load(for: userID),
               let snapshot = try? Self.snapshotDecoder.decode(Snapshot.self, from: data)
         else { return }
         // Don't clobber fresh state if hydrate already landed.
@@ -238,12 +266,9 @@ final class UserDataStore {
     }
 
     private func saveSnapshot() {
-        guard let url = currentSnapshotURL() else { return }
+        guard let userID = session?.user.id else { return }
         let snapshot = Snapshot(players: players, records: records, savedAt: Date())
-        // Fire-and-forget write on a detached task so we never block the UI.
-        Task.detached(priority: .utility) { [snapshot] in
-            guard let data = try? Self.snapshotEncoder.encode(snapshot) else { return }
-            try? data.write(to: url, options: .atomic)
-        }
+        // Fire-and-forget: encoded and written off the main actor.
+        snapshots.save(for: userID) { try? Self.snapshotEncoder.encode(snapshot) }
     }
 }

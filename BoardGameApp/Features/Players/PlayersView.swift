@@ -89,7 +89,9 @@ struct PlayersView: View {
             email: email?.trimmingCharacters(in: .whitespaces).nilIfEmpty,
             notes: notes?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
         )
+        let generation = userData.sessionGeneration
         let created = try await APIClient.shared.createSavedPlayer(draft)
+        guard generation == userData.sessionGeneration else { return }
         userData.upsert(player: created)
     }
 
@@ -100,7 +102,9 @@ struct PlayersView: View {
             email: email?.trimmingCharacters(in: .whitespaces).nilIfEmpty,
             notes: notes?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty,
         )
+        let generation = userData.sessionGeneration
         let updated = try await APIClient.shared.updateSavedPlayer(id: id, body: draft)
+        guard generation == userData.sessionGeneration else { return }
         userData.upsert(player: updated)
     }
 
