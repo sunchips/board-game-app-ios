@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Print the UDID of an available iPhone simulator on the newest iOS runtime
-of a given major version, creating one if the image has none.
+of a given major version, creating one if the image has none. With --new it
+always creates one, so tests on a personal Mac leave its simulators alone.
 
-    python3 scripts/ci/pick_simulator.py 26
+    python3 scripts/ci/pick_simulator.py 26 [--new]
 """
 
 import json
@@ -26,7 +27,9 @@ def main() -> int:
         print(f"error: no available iOS {major} simulator runtime", file=sys.stderr)
         return 1
 
-    devices = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
+    devices = {}
+    if "--new" not in sys.argv[2:]:
+        devices = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
     for runtime in runtimes:
         phones = [d for d in devices.get(runtime["identifier"], []) if d["name"].startswith("iPhone")]
         if phones:

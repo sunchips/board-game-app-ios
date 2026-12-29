@@ -56,8 +56,10 @@ jobs:
 
   build-and-test:
     name: Build and test
-    # Ships Xcode 26.x and iOS 26.x simulators; macos-15 and xcode-27 do not fit.
-    runs-on: macos-26
+    # Pushes run on Sanchit's Mac mini. Pull requests never do: this repository is
+    # public, and theirs is code from strangers. macos-26 ships Xcode 26.x and
+    # iOS 26.x simulators; macos-15 and xcode-27 do not fit.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26' || fromJSON('["self-hosted", "macOS", "board-game-mac"]') }}
     timeout-minutes: 45
     defaults:
       run:
@@ -72,12 +74,12 @@ jobs:
           [[ "$(xcodebuild -version)" == "Xcode 26."* ]]
       - name: Generate the Xcode project
         run: |
-          brew install xcodegen
+          command -v xcodegen || brew install xcodegen
           cp Config/Secrets.xcconfig.example Config/Secrets.xcconfig
           xcodegen generate
       - name: Boot a simulator
         run: |
-          udid=$(python3 scripts/ci/pick_simulator.py 26)
+          udid=$(python3 scripts/ci/pick_simulator.py 26 --new)
           echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid"
@@ -109,6 +111,37 @@ jobs:
           python3 scripts/ci/summarize_xcodebuild.py \
             "$RUNNER_TEMP/xcode/test.log" "$RUNNER_TEMP/xcode/Tests.xcresult"
           exit "$status"
+      - name: Take screenshots
+        run: |
+          python3 scripts/ci/demo_server.py 18080 &
+          server=$!
+          status=0
+          xcodebuild test \
+            -project BoardGameApp.xcodeproj -scheme BoardGameAppScreens \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/xcode/Screens.xcresult" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            > "$RUNNER_TEMP/xcode/screens.log" 2>&1 || status=$?
+          kill "$server"
+          python3 scripts/ci/summarize_xcodebuild.py \
+            "$RUNNER_TEMP/xcode/screens.log" "$RUNNER_TEMP/xcode/Screens.xcresult"
+          python3 scripts/ci/export_screenshots.py \
+            "$RUNNER_TEMP/xcode/Screens.xcresult" "$RUNNER_TEMP/screenshots" || status=1
+          exit "$status"
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Delete the simulator
+        if: always()
+        run: |
+          if [[ -n "${SIMULATOR_UDID:-}" ]]; then xcrun simctl delete "$SIMULATOR_UDID"; fi
       - name: Upload logs and result bundles
         if: failure()
         uses: actions/upload-artifact@v7
