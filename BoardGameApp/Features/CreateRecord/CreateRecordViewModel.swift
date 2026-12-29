@@ -163,7 +163,6 @@ final class CreateRecordViewModel {
     /// can be unit-tested without standing up an APIClient. `submit()` is the
     /// only production caller.
     func buildDraft() -> RecordDraft {
-        autoDetectAchievements()
         let playerDrafts = players.map { entry -> PlayerDraft in
             guard game.isCooperative else { return entry.toDraft(game: game) }
             var copy = entry
@@ -181,17 +180,6 @@ final class CreateRecordViewModel {
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes,
             players: playerDrafts,
         )
-    }
-
-    private func autoDetectAchievements() {
-        guard !game.achievements.isEmpty else { return }
-        for i in players.indices {
-            for achievement in game.achievements {
-                if achievement.isMet(integers: players[i].integers, booleans: players[i].booleans) {
-                    players[i].booleans[achievement.slug] = true
-                }
-            }
-        }
     }
 
     func submit() async {
@@ -281,6 +269,9 @@ struct PlayerEntry: Identifiable, Hashable {
             case .boolean(let key, _, _):
                 endState[key] = .boolean(booleans[key] ?? false)
             }
+        }
+        for (key, earned) in game.detectedAchievements(integers: integers, booleans: booleans) {
+            endState[key] = .boolean(earned)
         }
         return PlayerDraft(
             name: name.trimmingCharacters(in: .whitespaces),

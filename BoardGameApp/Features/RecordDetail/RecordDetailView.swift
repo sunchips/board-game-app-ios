@@ -180,6 +180,9 @@ struct RecordDetailView: View {
         if let field = gameDefinition?.endStateFields.first(where: { $0.key == key }) {
             return field.label
         }
+        if let name = gameDefinition?.achievementName(for: key) {
+            return name
+        }
         return key.replacingOccurrences(of: "_", with: " ").capitalized
     }
 }
