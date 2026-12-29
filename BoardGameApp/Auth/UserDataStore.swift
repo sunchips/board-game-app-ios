@@ -16,7 +16,7 @@ final class UserDataStore {
     var players: [SavedPlayer] = []
     var records: [GameRecord] = []
     /// First page only; older records load on demand via `loadMoreRecords()`.
-    /// Set true once a page comes back short of the page size.
+    /// True once the server reports there is no page after the last one loaded.
     private(set) var allRecordsLoaded: Bool = false
     var isHydratingPlayers: Bool = false
     var isHydratingRecords: Bool = false
@@ -41,6 +41,19 @@ final class UserDataStore {
     private static let initialRecordsPageSize = 50
     /// Subsequent page size when loading more.
     private static let recordsPageSize = 100
+
+    /// Where the next older page starts. Nil until a first page has loaded this
+    /// session (records may still be showing from the snapshot) and after the last.
+    @ObservationIgnored private var nextRecordsCursor: String?
+    /// Bumped whenever `records` restarts from a first page or is cleared, so an
+    /// older-page response that was in flight at that moment can be discarded.
+    @ObservationIgnored private var recordsGeneration = 0
+    /// Records deleted this session. A response already in flight when the delete
+    /// happened may still contain them.
+    @ObservationIgnored private var deletedRecordIDs: Set<UUID> = []
+    /// Records created since the latest refresh started. That refresh's response
+    /// may predate them.
+    @ObservationIgnored private var recordIDsCreatedSinceRefresh: Set<UUID> = []
 
     private var session: AuthSession?
     /// Changes whenever a session starts or ends. Async work captures it before
@@ -83,6 +96,10 @@ final class UserDataStore {
         players = []
         records = []
         allRecordsLoaded = false
+        nextRecordsCursor = nil
+        recordsGeneration += 1
+        deletedRecordIDs = []
+        recordIDsCreatedSinceRefresh = []
         errorMessage = nil
         playersLastLoadedAt = nil
         recordsLastLoadedAt = nil
@@ -124,17 +141,20 @@ final class UserDataStore {
         }
     }
 
-    func refreshRecords(game: String? = nil) async {
+    /// Reload the newest page and restart paging from it.
+    func refreshRecords() async {
         guard session != nil else { return }
         let generation = sessionGeneration
         isHydratingRecords = true
         defer { if generation == sessionGeneration { isHydratingRecords = false } }
+        recordIDsCreatedSinceRefresh = []
         do {
-            let limit = Self.initialRecordsPageSize
-            let fetched = try await api.listRecords(game: game, limit: limit)
+            let page = try await api.listRecordsPage(limit: Self.initialRecordsPageSize)
             guard generation == sessionGeneration else { return }
-            records = fetched
-            allRecordsLoaded = fetched.count < limit
+            let createdMeanwhile = records.filter { recordIDsCreatedSinceRefresh.contains($0.id) }
+            records = createdMeanwhile
+            appendRecords(from: page)
+            recordsGeneration += 1
             recordsLastLoadedAt = Date()
             saveSnapshot()
         } catch let apiError as APIError {
@@ -154,16 +174,16 @@ final class UserDataStore {
         let generation = sessionGeneration
         isLoadingMoreRecords = true
         defer { if generation == sessionGeneration { isLoadingMoreRecords = false } }
+        guard let cursor = nextRecordsCursor else {
+            // Only snapshot records so far, so there is no position to continue from.
+            await refreshRecords()
+            return
+        }
+        let pageGeneration = recordsGeneration
         do {
-            // The server doesn't support keyset pagination yet, so we ask for
-            // the running total + one page and slice off what we already have.
-            // Cheap until the user has thousands of records, at which point
-            // server-side pagination becomes worth adding.
-            let want = records.count + Self.recordsPageSize
-            let fetched = try await api.listRecords(game: nil, limit: want)
-            guard generation == sessionGeneration else { return }
-            allRecordsLoaded = fetched.count < want
-            records = fetched
+            let page = try await api.listRecordsPage(cursor: cursor, limit: Self.recordsPageSize)
+            guard generation == sessionGeneration, pageGeneration == recordsGeneration else { return }
+            appendRecords(from: page)
         } catch let apiError as APIError {
             guard generation == sessionGeneration else { return }
             errorMessage = apiError.errorDescription
@@ -171,6 +191,15 @@ final class UserDataStore {
             guard generation == sessionGeneration else { return }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Append a page and advance the cursor, skipping records we already hold
+    /// (the local copy may carry a newer edit) and ones deleted meanwhile.
+    private func appendRecords(from page: RecordsPage) {
+        let known = deletedRecordIDs.union(records.map(\.id))
+        records.append(contentsOf: page.records.filter { !known.contains($0.id) })
+        nextRecordsCursor = page.nextCursor
+        allRecordsLoaded = page.nextCursor == nil
     }
 
     // MARK: - Local mutations that mirror successful API writes
@@ -189,6 +218,9 @@ final class UserDataStore {
     }
 
     func prependRecord(_ record: GameRecord) {
+        recordIDsCreatedSinceRefresh.insert(record.id)
+        // A refresh may have fetched it before the create call returned.
+        records.removeAll { $0.id == record.id }
         records.insert(record, at: 0)
     }
 
@@ -203,6 +235,7 @@ final class UserDataStore {
     }
 
     func remove(recordID: UUID) {
+        deletedRecordIDs.insert(recordID)
         records.removeAll { $0.id == recordID }
     }
 
