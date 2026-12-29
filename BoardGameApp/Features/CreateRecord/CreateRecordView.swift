@@ -6,6 +6,7 @@ struct CreateRecordView: View {
     @State private var showingAchievements = false
     @State private var showingResetConfirm = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.timeZone) private var timeZone
     @Environment(UserDataStore.self) private var userData
     @Environment(DraftStore.self) private var draftStore
 
@@ -30,6 +31,8 @@ struct CreateRecordView: View {
         Form {
             Section("Session") {
                 DatePicker("Date", selection: Bindable(model).date, displayedComponents: .date)
+                    // Rebuild on a time zone change so the picker keeps showing the saved day.
+                    .id(timeZone.identifier)
                 if let year = model.game.yearPublished {
                     LabeledContent("Year Published", value: "\(year)")
                 }
