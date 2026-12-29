@@ -70,9 +70,8 @@ final class ScreenshotTests: XCTestCase {
     /// Average brightness from 0 (black) to 1 (white).
     private func brightness(of screenshot: XCUIScreenshot) throws -> Double {
         let image = try XCTUnwrap(screenshot.image.cgImage)
-        var pixel: UInt8 = 0
         let context = try XCTUnwrap(CGContext(
-            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 1,
             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue,
         ))
         context.interpolationQuality = .medium
