@@ -80,6 +80,7 @@ struct PlayersView: View {
             }
         }
         .refreshable { await userData.refreshPlayers() }
+        .mutationErrorAlert("Couldn't delete player", message: $mutationError)
     }
 
     @MainActor
@@ -110,13 +111,8 @@ struct PlayersView: View {
 
     @MainActor
     private func delete(_ player: SavedPlayer) async {
-        do {
-            try await APIClient.shared.deleteSavedPlayer(id: player.id)
-            userData.remove(playerID: player.id)
-        } catch let apiError as APIError {
-            mutationError = apiError.errorDescription
-        } catch {
-            mutationError = error.localizedDescription
+        if let message = await userData.deletePlayer(id: player.id) {
+            mutationError = message
         }
     }
 }

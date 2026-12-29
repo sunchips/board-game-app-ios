@@ -3,6 +3,7 @@ import SwiftUI
 struct RecordsListView: View {
     @Environment(UserDataStore.self) private var userData
     @State private var selectedGame: String? = nil
+    @State private var mutationError: String?
 
     private var visibleRecords: [GameRecord] {
         guard let slug = selectedGame else { return userData.records }
@@ -35,7 +36,11 @@ struct RecordsListView: View {
                     .onDelete { offsets in
                         let ids = offsets.map { visibleRecords[$0].id }
                         Task {
-                            for id in ids { await userData.deleteRecord(id: id) }
+                            for id in ids {
+                                if let message = await userData.deleteRecord(id: id) {
+                                    mutationError = message
+                                }
+                            }
                         }
                     }
 
@@ -79,6 +84,7 @@ struct RecordsListView: View {
             RecordDetailView(record: record)
         }
         .refreshable { await userData.refreshRecords() }
+        .mutationErrorAlert("Couldn't delete record", message: $mutationError)
     }
 
     private var filterLabel: String {

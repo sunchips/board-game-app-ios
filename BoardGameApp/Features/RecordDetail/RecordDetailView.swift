@@ -8,6 +8,7 @@ struct RecordDetailView: View {
     @State private var showDeleteConfirm = false
     @State private var isDeleting = false
     @State private var isEditing = false
+    @State private var mutationError: String?
 
     private var gameDefinition: GameDefinition? { GameCatalog.find(slug: record.game) }
     private var displayName: String { gameDefinition?.displayName ?? record.game }
@@ -156,12 +157,15 @@ struct RecordDetailView: View {
         } message: {
             Text("This will permanently remove the \(displayName) session from \(record.date).")
         }
+        .mutationErrorAlert("Couldn't delete record", message: $mutationError)
     }
 
     private func performDelete() async {
         isDeleting = true
         defer { isDeleting = false }
-        if await userData.deleteRecord(id: record.id) {
+        if let message = await userData.deleteRecord(id: record.id) {
+            mutationError = message
+        } else {
             dismiss()
         }
     }
