@@ -26,6 +26,7 @@ struct GamePickerView: View {
                 listView
             }
         }
+        .refreshable { await CatalogStore.shared.refresh() }
         .navigationTitle("Pick a Game")
         .searchable(text: $searchText, prompt: "Search games")
         .toolbar {
@@ -71,8 +72,7 @@ private struct GameCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Image(game.slug)
-                .resizable()
+            GameImage(slug: game.slug)
                 .aspectRatio(1, contentMode: .fill)
                 .clipped()
 
@@ -112,8 +112,7 @@ private struct GameRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(game.slug)
-                .resizable()
+            GameImage(slug: game.slug)
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 56, height: 56)
                 .clipShape(RoundedRectangle(cornerRadius: 10))

@@ -30,8 +30,7 @@ struct RecordDetailView: View {
         List {
             Section {
                 HStack(spacing: 14) {
-                    Image(record.game)
-                        .resizable()
+                    GameImage(slug: record.game)
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 72, height: 72)
                         .clipShape(RoundedRectangle(cornerRadius: 12))

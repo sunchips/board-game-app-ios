@@ -82,16 +82,17 @@ struct CreateRecordView: View {
                 }
             }
 
-            if !model.game.variantOptions.isEmpty {
+            let variantChoices = model.game.variantChoices(including: model.selectedVariants)
+            if !variantChoices.isEmpty {
                 Section {
-                    ForEach(model.game.variantOptions, id: \.self) { variant in
+                    ForEach(variantChoices, id: \.self) { variant in
                         Toggle(isOn: Binding(
                             get: { model.selectedVariants.contains(variant) },
                             set: { on in
                                 if on { model.selectedVariants.insert(variant) } else { model.selectedVariants.remove(variant) }
                             },
                         )) {
-                            Text(variant.capitalized)
+                            Text(variant.replacingOccurrences(of: "-", with: " ").capitalized)
                         }
                         .disabled(!model.selectedVariants.contains(variant) && model.game.requiredVariantCount != nil && model.selectedVariants.count >= model.game.requiredVariantCount!)
                     }

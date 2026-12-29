@@ -21,8 +21,8 @@ struct RootView: View {
 
     var body: some View {
         if auth.isSignedIn {
-            // Don't block on hydration — the Create tab is fully local (game
-            // catalog is hardcoded) and the Records / Players tabs render
+            // Don't block on hydration — the Create tab works from the bundled or
+            // cached game catalog and the Records / Players tabs render
             // their own per-section spinners while their data arrives.
             SignedInTabs()
         } else {
@@ -32,6 +32,8 @@ struct RootView: View {
 }
 
 private struct SignedInTabs: View {
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         TabView {
             Tab("Create", systemImage: "plus.circle.fill") {
@@ -46,6 +48,10 @@ private struct SignedInTabs: View {
             Tab("Stats", systemImage: "chart.bar.fill") {
                 NavigationStack { StatsView() }
             }
+        }
+        // At launch, after sign-in, and on returning to the app after a while.
+        .task(id: scenePhase) {
+            if scenePhase == .active { await CatalogStore.shared.refresh(ifOlderThan: 3600) }
         }
     }
 }

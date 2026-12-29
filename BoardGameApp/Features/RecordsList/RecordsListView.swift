@@ -48,7 +48,7 @@ struct RecordsListView: View {
                         Button {
                             userData.filterRecords(byGame: g.slug)
                         } label: {
-                            Label(g.displayName, image: g.slug)
+                            GameLabel(game: g)
                         }
                     }
                 } label: {
@@ -158,8 +158,7 @@ struct RecordRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(record.game)
-                .resizable()
+            GameImage(slug: record.game)
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 8))

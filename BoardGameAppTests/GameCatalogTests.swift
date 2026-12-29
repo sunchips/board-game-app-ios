@@ -12,7 +12,7 @@ struct GameCatalogTests {
             "king-of-new-york", "next-station-tokyo", "parks", "petiquette", "scythe",
             "secret-hitler", "the-king-is-dead", "viticulture", "wavelength",
         ]
-        let actual = Set(GameCatalog.all.map(\.slug))
+        let actual = Set(GameCatalog.bundled.map(\.slug))
         #expect(actual == expected)
     }
 
@@ -73,7 +73,7 @@ struct GameCatalogTests {
     func onlyHanabiIsCooperative() {
         // Guards against flag flips on competitive games. When the next coop
         // game lands (Pandemic, Spirit Island, …), update this set explicitly.
-        let coopSlugs = Set(GameCatalog.all.filter(\.isCooperative).map(\.slug))
+        let coopSlugs = Set(GameCatalog.bundled.filter(\.isCooperative).map(\.slug))
         #expect(coopSlugs == ["hanabi"])
     }
 
