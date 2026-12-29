@@ -47,19 +47,18 @@ struct AchievementRevealTests {
         #expect(!store.hasDraft(slug: "canvas"))
     }
 
-    @Test("Finishing an edit discards only that edit's draft")
+    @Test("Finishing an edit leaves the new-session draft alone")
     func finishEdit() {
         let store = DraftStore()
         let newDraft = store.draft(for: canvas)
         let existing = record(endState: ["score": .integer(10)])
-        let model = store.editingDraft(for: canvas, record: existing)
+        let model = CreateRecordViewModel(game: canvas, editing: existing)
         model.players[0].integers["score"] = 47
 
         var submitted = SubmittedDraft()
         let earned = submitted.finish(model, in: store)
 
         #expect(earned.map { $0.achievement.slug } == ["ach_40_points", "ach_47_points"])
-        #expect(!store.hasDraft(slug: "edit_\(existing.id.uuidString)"))
         #expect(store.draft(for: canvas) === newDraft)
     }
 }

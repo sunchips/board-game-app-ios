@@ -14,9 +14,8 @@ struct SubmittedDraft {
         in store: DraftStore
     ) -> [(playerName: String, achievement: GameAchievement)] {
         self.model = model
-        if let editingID = model.editingID {
-            store.discard(slug: "edit_\(editingID.uuidString)")
-        } else {
+        // Edits never live in the store.
+        if model.editingID == nil {
             store.discard(slug: model.game.slug)
         }
         return AchievementsRevealView.check(game: model.game, players: model.players)
