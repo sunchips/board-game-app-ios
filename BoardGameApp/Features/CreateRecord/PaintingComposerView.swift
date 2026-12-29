@@ -48,7 +48,17 @@ struct PaintingComposerView: View {
         }
     }
 
+    private var composition: PaintingComposition {
+        PaintingComposition(paintingNumber: paintingNumber, integers: integers, booleans: booleans)
+    }
+
     var body: some View {
+        if composition.showsSavedTotals {
+            Text("The totals below are from the saved record. Choosing cards here replaces them.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+
         VStack(spacing: 0) {
             ForEach(SwatchColor.allCases) { color in
                 swatchRow(color: color)
@@ -60,7 +70,6 @@ struct PaintingComposerView: View {
         .padding(.vertical, 4)
 
         elementSummary
-            .onAppear { syncComputedFields() }
     }
 
     @ViewBuilder
@@ -70,7 +79,7 @@ struct PaintingComposerView: View {
                 .fill(color.displayColor)
                 .frame(width: 20, height: 20)
 
-            Picker("", selection: elementBinding(swatchKey(color, slot: 1))) {
+            Picker("", selection: elementBinding(color: color, slot: 1)) {
                 Text("—").tag("")
                 ForEach(Element.allCases) { e in
                     Label(e.label, systemImage: e.icon).tag(e.rawValue)
@@ -79,7 +88,7 @@ struct PaintingComposerView: View {
             .labelsHidden()
             .frame(maxWidth: .infinity)
 
-            Picker("", selection: elementBinding(swatchKey(color, slot: 2))) {
+            Picker("", selection: elementBinding(color: color, slot: 2)) {
                 Text("—").tag("")
                 ForEach(Element.allCases) { e in
                     Label(e.label, systemImage: e.icon).tag(e.rawValue)
@@ -96,7 +105,7 @@ struct PaintingComposerView: View {
     @ViewBuilder
     private func silverBonusMenu(color: SwatchColor) -> some View {
         let activeCount = SilverBonus.allCases.filter { bonus in
-            booleans[silverKey(color, bonus: bonus)] == true
+            composition.silver(color, bonus: bonus)
         }.count
 
         Menu {
@@ -121,103 +130,43 @@ struct PaintingComposerView: View {
     private var elementSummary: some View {
         HStack {
             ForEach(Element.allCases) { element in
-                Label("\(computeElementCount(element))", systemImage: element.icon)
+                Label("\(composition.storedCount(element))", systemImage: element.icon)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Label("\(computeSilverRibbons())", systemImage: "star.fill")
+            Label("\(composition.storedSilver)", systemImage: "star.fill")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
     }
 
-    // MARK: - Keys
-
-    private func swatchKey(_ color: SwatchColor, slot: Int) -> String {
-        "composer_\(paintingNumber)_\(color.rawValue)_e\(slot)"
-    }
-
-    private func silverKey(_ color: SwatchColor, bonus: SilverBonus) -> String {
-        "composer_\(paintingNumber)_\(color.rawValue)_silver_\(bonus.rawValue)"
-    }
-
     // MARK: - Bindings
 
-    private func elementBinding(_ key: String) -> Binding<String> {
+    private func elementBinding(color: SwatchColor, slot: Int) -> Binding<String> {
         Binding(
-            get: {
-                switch integers[key] {
-                case 1: Element.hue.rawValue
-                case 2: Element.shape.rawValue
-                case 3: Element.texture.rawValue
-                case 4: Element.tone.rawValue
-                default: ""
-                }
-            },
+            get: { composition.element(color, slot: slot)?.rawValue ?? "" },
             set: { newValue in
-                let encoded: Int
-                switch newValue {
-                case Element.hue.rawValue: encoded = 1
-                case Element.shape.rawValue: encoded = 2
-                case Element.texture.rawValue: encoded = 3
-                case Element.tone.rawValue: encoded = 4
-                default: encoded = 0
-                }
-                integers[key] = encoded
-                syncComputedFields()
+                var updated = composition
+                updated.setElement(Element(rawValue: newValue), color: color, slot: slot)
+                store(updated)
             }
         )
     }
 
     private func silverBinding(color: SwatchColor, bonus: SilverBonus) -> Binding<Bool> {
-        let key = silverKey(color, bonus: bonus)
-        return Binding(
-            get: { booleans[key] ?? false },
+        Binding(
+            get: { composition.silver(color, bonus: bonus) },
             set: { newValue in
-                booleans[key] = newValue
-                syncComputedFields()
+                var updated = composition
+                updated.setSilver(newValue, color: color, bonus: bonus)
+                store(updated)
             }
         )
     }
 
-    // MARK: - Computation
-
-    private func computeElementCount(_ element: Element) -> Int {
-        var count = 0
-        for color in SwatchColor.allCases {
-            for slot in 1...2 {
-                let stored = integers[swatchKey(color, slot: slot)] ?? 0
-                let mapped: String = switch stored {
-                case 1: Element.hue.rawValue
-                case 2: Element.shape.rawValue
-                case 3: Element.texture.rawValue
-                case 4: Element.tone.rawValue
-                default: ""
-                }
-                if mapped == element.rawValue { count += 1 }
-            }
-        }
-        return count
-    }
-
-    private func computeSilverRibbons() -> Int {
-        var total = 0
-        for color in SwatchColor.allCases {
-            for bonus in SilverBonus.allCases {
-                if booleans[silverKey(color, bonus: bonus)] == true {
-                    total += computeElementCount(bonus.element)
-                }
-            }
-        }
-        return total
-    }
-
-    private func syncComputedFields() {
-        let prefix = "painting_\(paintingNumber)"
-        for element in Element.allCases {
-            integers["\(prefix)_\(element.rawValue)"] = computeElementCount(element)
-        }
-        integers["\(prefix)_silver"] = computeSilverRibbons()
+    private func store(_ updated: PaintingComposition) {
+        integers = updated.integers
+        booleans = updated.booleans
     }
 }
