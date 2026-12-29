@@ -18,6 +18,9 @@ final class AuthStore {
     /// True for the duration of a first-sign-in account creation. Views can
     /// show a welcome/onboarding affordance on the next screen if they want.
     private(set) var wasNewUser: Bool = false
+    /// True after the user deleted their account, until the next sign-in attempt. The
+    /// login screen confirms the deletion with it.
+    private(set) var didDeleteAccount: Bool = false
 
     let userData: UserDataStore
     let drafts: DraftStore
@@ -108,6 +111,7 @@ final class AuthStore {
     private func exchangeToken(identityToken: String, fullName: String?) async {
         isAuthenticating = true
         errorMessage = nil
+        didDeleteAccount = false
         defer { isAuthenticating = false }
         do {
             let response: AuthResponse = try await APIClient.shared.signInWithApple(
@@ -133,6 +137,13 @@ final class AuthStore {
         let data = try Self.encoder.encode(session)
         guard let json = String(data: data, encoding: .utf8) else { return }
         try KeychainStore.save(json, for: sessionKey)
+    }
+
+    /// Call once the server has confirmed the account is gone.
+    func finishAccountDeletion() {
+        signOut()
+        URLCache.shared.removeAllCachedResponses()
+        didDeleteAccount = true
     }
 
     private static let encoder: JSONEncoder = {

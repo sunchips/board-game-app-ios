@@ -4,6 +4,7 @@ struct PlayersView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(UserDataStore.self) private var userData
     @State private var showingAdd = false
+    @State private var showingDeleteAccount = false
     @State private var editing: SavedPlayer?
     @State private var mutationError: String?
 
@@ -50,6 +51,7 @@ struct PlayersView: View {
                 }
             }
         }
+        .accountDeletion(isRequested: $showingDeleteAccount)
         .navigationTitle("Players")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -64,6 +66,7 @@ struct PlayersView: View {
                         Text(email)
                     }
                     Button("Sign Out", role: .destructive) { auth.signOut() }
+                    Button("Delete Account…", role: .destructive) { showingDeleteAccount = true }
                 } label: {
                     Image(systemName: "person.crop.circle")
                 }

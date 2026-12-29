@@ -41,6 +41,18 @@ actor APIClient {
         return try await send(request: request)
     }
 
+    /// Permanently deletes the signed-in account and everything it owns. The
+    /// optional Apple code lets the server revoke Sign in with Apple too.
+    func deleteAccount(authorizationCode: String?) async throws {
+        var request = buildRequest(path: "/api/account")
+        request.httpMethod = "DELETE"
+        if let authorizationCode {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try encoder.encode(["authorization_code": authorizationCode])
+        }
+        try await sendNoContent(request: request)
+    }
+
     // MARK: - Games / records
 
     func listGames() async throws -> [GameSummary] {
