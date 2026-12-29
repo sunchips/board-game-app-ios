@@ -53,6 +53,19 @@ actor APIClient {
         return try await send(request: buildRequest(path: "/api/records", query: items))
     }
 
+    /// One page of records, newest first. Pass the previous page's `nextCursor`
+    /// to continue after it, or nil to start from the newest record.
+    func listRecordsPage(game: String? = nil, cursor: String? = nil, limit: Int = 100) async throws -> RecordsPage {
+        var items: [URLQueryItem] = [.init(name: "limit", value: String(limit))]
+        if let game, !game.isEmpty { items.append(.init(name: "game", value: game)) }
+        if let cursor { items.append(.init(name: "cursor", value: cursor)) }
+        let (data, http) = try await execute(request: buildRequest(path: "/api/records", query: items))
+        return RecordsPage(
+            records: try decode(data, from: http),
+            nextCursor: http.value(forHTTPHeaderField: "X-Next-Cursor"),
+        )
+    }
+
     func getRecord(id: UUID) async throws -> GameRecord {
         try await send(request: buildRequest(path: "/api/records/\(id.uuidString)"))
     }
@@ -136,6 +149,10 @@ actor APIClient {
 
     private func send<T: Decodable & Sendable>(request: URLRequest) async throws -> T {
         let (data, http) = try await execute(request: request)
+        return try decode(data, from: http)
+    }
+
+    private func decode<T: Decodable>(_ data: Data, from http: HTTPURLResponse) throws -> T {
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
