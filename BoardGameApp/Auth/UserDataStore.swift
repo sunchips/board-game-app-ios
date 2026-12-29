@@ -207,32 +207,27 @@ final class UserDataStore {
     }
 
     /// API call + local prune in one place so the views don't have to
-    /// coordinate. Returns `true` on success, `false` on failure (and surfaces
-    /// the error via `errorMessage`). Idempotent server-side — a 404 means the
-    /// row was already gone, which we treat as success for the local store.
-    @discardableResult
-    func deleteRecord(id: UUID) async -> Bool {
+    /// coordinate. Returns nil on success, or the message to show the user.
+    /// Kept out of `errorMessage`, which the views read as "loading failed".
+    func deleteRecord(id: UUID) async -> String? {
         let generation = sessionGeneration
-        do {
-            try await api.deleteRecord(id: id)
-            guard generation == sessionGeneration else { return true }
+        let outcome = await DeleteOutcome.attempt { try await api.deleteRecord(id: id) }
+        if outcome == .removed, generation == sessionGeneration {
             remove(recordID: id)
             saveSnapshot()
-            return true
-        } catch let apiError as APIError {
-            guard generation == sessionGeneration else { return false }
-            if apiError.status == 404 {
-                remove(recordID: id)
-                saveSnapshot()
-                return true
-            }
-            errorMessage = apiError.errorDescription ?? "Couldn't delete record"
-            return false
-        } catch {
-            guard generation == sessionGeneration else { return false }
-            errorMessage = error.localizedDescription
-            return false
         }
+        return outcome.failureMessage
+    }
+
+    /// Same contract as `deleteRecord(id:)`.
+    func deletePlayer(id: UUID) async -> String? {
+        let generation = sessionGeneration
+        let outcome = await DeleteOutcome.attempt { try await api.deleteSavedPlayer(id: id) }
+        if outcome == .removed, generation == sessionGeneration {
+            remove(playerID: id)
+            saveSnapshot()
+        }
+        return outcome.failureMessage
     }
 
     // MARK: - Snapshot persistence
