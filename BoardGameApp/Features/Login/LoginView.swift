@@ -35,6 +35,14 @@ struct LoginView: View {
                 ProgressView()
             }
 
+            if auth.didDeleteAccount {
+                Text("Your account and all its data have been deleted. If this app is still listed under Sign in with Apple in Settings, you can remove it there.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+
             if let message = auth.errorMessage {
                 Text(message)
                     .font(.footnote)
