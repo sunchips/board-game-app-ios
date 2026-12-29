@@ -81,6 +81,10 @@ struct RecordDetailView: View {
                             if record.winners.contains(offset) {
                                 Image(systemName: "trophy.fill").foregroundStyle(.yellow)
                             }
+                            if let total = gameDefinition?.total(endState: player.endState) {
+                                Spacer()
+                                Text("Total \(total)").font(.headline).monospacedDigit()
+                            }
                         }
                         if let identity = player.identity {
                             Text(identity.replacingOccurrences(of: "-", with: " ").capitalized)

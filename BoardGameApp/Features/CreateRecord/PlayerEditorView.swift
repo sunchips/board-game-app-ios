@@ -88,6 +88,10 @@ struct PlayerEditorView: View {
                         }
                     }
                 }
+                if let total = game.total(integers: entry.integers, booleans: entry.booleans) {
+                    LabeledContent("Total", value: "\(total)")
+                        .font(.headline)
+                }
             }
         }
     }
