@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LoginView: View {
     @Environment(AuthStore.self) private var auth
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(spacing: 24) {
@@ -26,7 +27,9 @@ struct LoginView: View {
             } onCompletion: { result in
                 Task { await handle(result) }
             }
-            .signInWithAppleButtonStyle(.black)
+            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+            // The button keeps its first style, so make a new one on a change.
+            .id(colorScheme)
             .frame(height: 52)
             .padding(.horizontal, 32)
             .disabled(auth.isAuthenticating)
