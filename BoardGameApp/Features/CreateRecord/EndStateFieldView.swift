@@ -8,15 +8,15 @@ struct EndStateFieldView: View {
     var body: some View {
         switch field {
         case let .integer(key, label, min, max, _):
-            Stepper(
+            let entry = IntegerEntry(min: min, max: max)
+            IntegerFieldRow(
+                label: label,
+                entry: entry,
                 value: Binding(
-                    get: { integers[key] ?? min },
+                    get: { integers[key] ?? entry.emptyValue },
                     set: { integers[key] = $0 },
                 ),
-                in: (min)...(max ?? 999),
-            ) {
-                LabeledContent(label, value: "\(integers[key] ?? min)")
-            }
+            )
         case let .boolean(key, label, _):
             Toggle(
                 label,
