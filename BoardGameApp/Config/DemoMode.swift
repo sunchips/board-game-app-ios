@@ -16,17 +16,19 @@ enum DemoMode {
         return url
     }()
 
-    static var session: AuthSession? {
+    /// A new user on every launch, so nothing saved by an earlier one, such as an
+    /// unfinished game, shows up.
+    static let session: AuthSession? = {
         guard serverURL != nil else { return nil }
         return AuthSession(
             token: "demo",
             expiresAt: .distantFuture,
             user: AppUser(
-                id: UUID(uuidString: "00000000-0000-4000-8000-0000000000AA")!,
+                id: UUID(),
                 email: "alex@example.com",
                 displayName: "Alex Example",
             ),
         )
-    }
+    }()
 }
 #endif
