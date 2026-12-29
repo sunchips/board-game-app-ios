@@ -15,16 +15,6 @@ final class DraftStore {
         return vm
     }
 
-    func editingDraft(for game: GameDefinition, record: GameRecord) -> CreateRecordViewModel {
-        let key = "edit_\(record.id.uuidString)"
-        if let existing = drafts[key] {
-            return existing
-        }
-        let vm = CreateRecordViewModel(game: game, editing: record)
-        drafts[key] = vm
-        return vm
-    }
-
     func discard(slug: String) {
         drafts.removeValue(forKey: slug)
     }

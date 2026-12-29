@@ -13,10 +13,15 @@ struct CreateRecordView: View {
 
     let game: GameDefinition
     let editing: GameRecord?
+    /// Edits live only as long as the edit sheet, so every way of closing it
+    /// drops them and the next edit is seeded from the current record. Only
+    /// new-session drafts are kept in `DraftStore`.
+    @State private var editModel: CreateRecordViewModel?
 
     init(game: GameDefinition, editing: GameRecord? = nil) {
         self.game = game
         self.editing = editing
+        _editModel = State(initialValue: editing.map { CreateRecordViewModel(game: game, editing: $0) })
     }
 
     private var isEditing: Bool { editing != nil }
@@ -25,9 +30,7 @@ struct CreateRecordView: View {
         // Once saved, keep rendering the saved draft: asking the store again
         // would silently re-create the draft that was just discarded.
         if let submitted = submittedDraft.model { return submitted }
-        if let editing {
-            return draftStore.editingDraft(for: game, record: editing)
-        }
+        if let editModel { return editModel }
         return draftStore.draft(for: game)
     }
 
@@ -168,7 +171,8 @@ struct CreateRecordView: View {
                 } else {
                     userData.prependRecord(record)
                 }
-                let achieved = submittedDraft.finish(model, in: draftStore)
+                let submitted = model
+                let achieved = submittedDraft.finish(submitted, in: draftStore)
                 Task { await userData.refreshPlayers() }
 
                 if achieved.isEmpty {

@@ -30,6 +30,40 @@ struct RecordDetailLatestVersionTests {
     }
 }
 
+@Suite("Edit drafts")
+@MainActor
+struct EditDraftTests {
+
+    @Test("An abandoned edit leaves nothing behind for the next one")
+    func abandonedEditIsNotReused() {
+        let game = GameCatalog.catan
+        let record = makeRecord(notes: "saved")
+
+        let abandoned = CreateRecordViewModel(game: game, editing: record)
+        abandoned.notes = "never saved"
+        abandoned.addPlayer()
+
+        let next = CreateRecordViewModel(game: game, editing: record)
+        #expect(next.notes == "saved")
+        #expect(next.players.map(\.name) == ["Player A"])
+    }
+
+    @Test("Discarding a new-session draft yields a blank one on the next read")
+    func discardedDraftIsBlank() {
+        let store = DraftStore()
+        let draft = store.draft(for: GameCatalog.catan)
+        draft.addPlayer()
+
+        store.discard(slug: GameCatalog.catan.slug)
+
+        #expect(!store.hasDraft(slug: GameCatalog.catan.slug))
+        #expect(store.draft(for: GameCatalog.catan).isPristine)
+        // A model captured before the discard keeps its data; the save path
+        // relies on that to work out achievements.
+        #expect(draft.players.count == 1)
+    }
+}
+
 private func makeRecord(id: UUID = UUID(), notes: String) -> GameRecord {
     GameRecord(
         id: id,
