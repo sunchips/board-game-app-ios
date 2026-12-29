@@ -25,6 +25,9 @@ struct GameDefinition: Identifiable, Hashable, Sendable {
     let variantOptions: [String]
     let requiredVariantCount: Int?
     let achievements: [GameAchievement]
+    /// Mirrors the schema's `x-score-formula`: end-state key → multiplier. Nil
+    /// when the total isn't derived from other fields. See `total(integers:booleans:)`.
+    let scoreFormula: [String: Int]?
     let endStateFields: [EndStateField]
 
     init(
@@ -38,6 +41,7 @@ struct GameDefinition: Identifiable, Hashable, Sendable {
         variantOptions: [String] = [],
         requiredVariantCount: Int? = nil,
         achievements: [GameAchievement] = [],
+        scoreFormula: [String: Int]? = nil,
         endStateFields: [EndStateField],
     ) {
         self.slug = slug
@@ -50,6 +54,7 @@ struct GameDefinition: Identifiable, Hashable, Sendable {
         self.variantOptions = variantOptions
         self.requiredVariantCount = requiredVariantCount
         self.achievements = achievements
+        self.scoreFormula = scoreFormula
         self.endStateFields = endStateFields
     }
 }
@@ -167,6 +172,7 @@ enum GameCatalog {
         slug: "calico", displayName: "Calico", yearPublished: nil,
         identityOptions: [],
         supportsTeams: false, supportsElimination: false,
+        scoreFormula: ["cats_vp": 1, "buttons_vp": 1, "design_goal_vp": 1],
         endStateFields: [
             .integer(key: "cats_vp", label: "Cats VP"),
             .integer(key: "buttons_vp", label: "Buttons VP"),
@@ -286,6 +292,9 @@ enum GameCatalog {
         slug: "catan", displayName: "Catan", yearPublished: nil,
         identityOptions: ["red", "blue", "white", "orange"],
         supportsTeams: false, supportsElimination: false,
+        scoreFormula: [
+            "settlements": 1, "cities": 2, "longest_road": 2, "largest_army": 2, "dev_card_vp": 1,
+        ],
         endStateFields: [
             .integer(key: "settlements", label: "Settlements"),
             .integer(key: "cities", label: "Cities"),
