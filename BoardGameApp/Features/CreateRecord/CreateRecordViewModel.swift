@@ -54,7 +54,7 @@ final class CreateRecordViewModel {
         var bools: [String: Bool] = [:]
         for field in game.endStateFields {
             switch field {
-            case .integer(let key, _, let min, _, _): ints[key] = min
+            case .integer(let key, _, let min, let max, _): ints[key] = IntegerEntry(min: min, max: max).emptyValue
             case .boolean(let key, _, _): bools[key] = false
             }
         }
@@ -237,7 +237,7 @@ struct PlayerEntry: Identifiable, Hashable {
         var booleans: [String: Bool] = [:]
         for field in game.endStateFields {
             switch field {
-            case .integer(let key, _, let min, _, _): integers[key] = min
+            case .integer(let key, _, let min, let max, _): integers[key] = IntegerEntry(min: min, max: max).emptyValue
             case .boolean(let key, _, _): booleans[key] = false
             }
         }

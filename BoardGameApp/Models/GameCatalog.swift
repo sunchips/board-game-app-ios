@@ -417,7 +417,8 @@ enum GameCatalog {
             .integer(key: "tourist_stamps", label: "Tourist Stamps", min: 0),
             .integer(key: "green_loop_penalty", label: "Green Loop Penalty", min: 0, max: 24),
             .integer(key: "interchange_score", label: "Interchange Score", min: 0),
-            .integer(key: "score", label: "Score"),
+            // The schema sets no minimum: the green loop penalty can take the total below zero.
+            .integer(key: "score", label: "Score", min: -24),
         ],
     )
 
