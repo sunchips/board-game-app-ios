@@ -29,6 +29,10 @@ final class DraftStore {
         drafts.removeValue(forKey: slug)
     }
 
+    func discardAll() {
+        drafts.removeAll()
+    }
+
     func hasDraft(slug: String) -> Bool {
         drafts[slug] != nil
     }
