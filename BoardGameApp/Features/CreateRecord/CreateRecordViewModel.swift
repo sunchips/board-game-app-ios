@@ -6,7 +6,17 @@ import Observation
 final class CreateRecordViewModel {
     let game: GameDefinition
 
-    var date: Date = .now
+    /// The day played. Kept as a plain day, not an instant, so it does not
+    /// shift if the device changes time zone while the form is open.
+    private var day: CalendarDay
+    private let timeZone: () -> TimeZone
+
+    /// `day` as an instant in the user's time zone, for the DatePicker.
+    var date: Date {
+        get { day.noon(in: timeZone()) ?? .now }
+        set { day = CalendarDay(containing: newValue, in: timeZone()) }
+    }
+
     var notes: String = ""
     var players: [PlayerEntry]
     var winnerIndexes: Set<Int> = []
@@ -27,8 +37,17 @@ final class CreateRecordViewModel {
     /// `editing:` at init time.
     let editingID: UUID?
 
-    init(game: GameDefinition, editing: GameRecord? = nil) {
+    /// `now` and `timeZone` are parameters so tests can inject them.
+    init(
+        game: GameDefinition,
+        editing: GameRecord? = nil,
+        now: Date = .now,
+        timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent },
+    ) {
         self.game = game
+        self.timeZone = timeZone
+        self.day = editing.flatMap { CalendarDay(iso: $0.date) }
+            ?? CalendarDay(containing: now, in: timeZone())
         self.editingID = editing?.id
 
         var ints: [String: Int] = [:]
@@ -44,7 +63,6 @@ final class CreateRecordViewModel {
 
         if let editing {
             self.notes = editing.notes ?? ""
-            self.date = Self.dateFormatter.date(from: editing.date) ?? .now
             self.players = editing.players.map { PlayerEntry.from(player: $0, game: game) }
             self.winnerIndexes = Set(editing.winners)
             self.selectedVariants = Set(editing.variants)
@@ -157,7 +175,7 @@ final class CreateRecordViewModel {
             game: game.slug,
             variants: selectedVariants.sorted(),
             yearPublished: game.yearPublished,
-            date: Self.dateFormatter.string(from: date),
+            date: day.iso,
             playerCount: players.count,
             winners: winnerIndexes.sorted(),
             notes: notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notes,
@@ -195,15 +213,6 @@ final class CreateRecordViewModel {
             errorMessage = error.localizedDescription
         }
     }
-
-    static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .iso8601)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = TimeZone(secondsFromGMT: 0)
-        return f
-    }()
 }
 
 struct PlayerEntry: Identifiable, Hashable {
