@@ -151,7 +151,7 @@ actor APIClient {
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.transport }
         guard (200..<300).contains(http.statusCode) else {
-            if http.statusCode == 401, request.value(forHTTPHeaderField: "Authorization") != nil {
+            if http.statusCode == 401, Self.usedCurrentSession(request, currentToken: tokenProvider()) {
                 // Server rejected our session token — burn it so the UI falls
                 // back to the login screen on the next observation.
                 await MainActor.run { NotificationCenter.default.post(name: .apiSessionExpired, object: nil) }
@@ -167,6 +167,14 @@ actor APIClient {
             )
         }
         return (data, http)
+    }
+
+    /// False for unauthenticated requests, and for a late reply to a previous
+    /// session's request, which must not sign out whoever is signed in now.
+    static func usedCurrentSession(_ request: URLRequest, currentToken: String?) -> Bool {
+        guard let sent = request.value(forHTTPHeaderField: "Authorization") else { return false }
+        guard let currentToken else { return true }
+        return sent == "Bearer \(currentToken)"
     }
 
     /// Default token lookup reads Keychain directly so the shared client stays
