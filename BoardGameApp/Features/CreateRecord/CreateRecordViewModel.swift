@@ -8,7 +8,7 @@ final class CreateRecordViewModel {
 
     /// The day played. Kept as a plain day, not an instant, so it does not
     /// shift if the device changes time zone while the form is open.
-    private var day: CalendarDay
+    var day: CalendarDay
     private let timeZone: () -> TimeZone
 
     /// `day` as an instant in the user's time zone, for the DatePicker.
@@ -36,6 +36,21 @@ final class CreateRecordViewModel {
     /// a new one. The view drives the create-vs-update distinction by passing
     /// `editing:` at init time.
     let editingID: UUID?
+
+    /// Identifies a new game across upload attempts, so it is only created once.
+    var submissionID = UUID()
+    /// True when editing a game that is still waiting to be uploaded.
+    private(set) var isEditingPendingGame = false
+    /// Saved on this device, but not on the server yet.
+    private(set) var isQueued = false
+
+    /// Edit a game that hasn't been uploaded.
+    convenience init(game: GameDefinition, pending: PendingGame) {
+        self.init(game: game, editing: pending.preview)
+        submissionID = pending.id
+        isEditingPendingGame = true
+        errorMessage = pending.rejection
+    }
 
     /// `now` and `timeZone` are parameters so tests can inject them.
     init(
@@ -182,19 +197,26 @@ final class CreateRecordViewModel {
         )
     }
 
-    func submit() async {
+    /// New games go through `pendingGames`, which keeps them if they can't be
+    /// uploaded now. Edits of records on the server need a connection.
+    func submit(to pendingGames: PendingGamesStore) async {
         guard canSubmit else { return }
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
 
-        do {
-            let draft = buildDraft()
-            didSubmit = if let editingID {
-                try await APIClient.shared.updateRecord(id: editingID, body: draft)
-            } else {
-                try await APIClient.shared.createRecord(draft)
+        let draft = buildDraft()
+        guard let editingID, !isEditingPendingGame else {
+            switch await pendingGames.submit(id: submissionID, draft: draft) {
+            case .saved(let record): didSubmit = record
+            case .queued: isQueued = true
+            case .rejected(let message): errorMessage = message
             }
+            return
+        }
+
+        do {
+            didSubmit = try await APIClient.shared.updateRecord(id: editingID, body: draft)
         } catch let apiError as APIError {
             errorMessage = apiError.errorDescription ?? "Submission failed"
         } catch {

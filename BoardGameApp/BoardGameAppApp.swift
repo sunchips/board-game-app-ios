@@ -10,6 +10,8 @@ struct BoardGameAppApp: App {
                 .environment(auth)
                 .environment(auth.userData)
                 .environment(auth.drafts)
+                .environment(auth.pendingGames)
+                .syncsPendingGames(auth.pendingGames)
         }
     }
 }
@@ -54,4 +56,5 @@ private struct SignedInTabs: View {
         .environment(auth)
         .environment(auth.userData)
         .environment(auth.drafts)
+        .environment(auth.pendingGames)
 }

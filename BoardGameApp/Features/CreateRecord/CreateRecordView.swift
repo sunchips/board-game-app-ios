@@ -5,11 +5,13 @@ struct CreateRecordView: View {
     @State private var earnedAchievements: [(playerName: String, achievement: GameAchievement)] = []
     @State private var showingAchievements = false
     @State private var showingResetConfirm = false
+    @State private var showingQueuedNotice = false
     @State private var submittedDraft = SubmittedDraft()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.timeZone) private var timeZone
     @Environment(UserDataStore.self) private var userData
     @Environment(DraftStore.self) private var draftStore
+    @Environment(PendingGamesStore.self) private var pendingGames
 
     let game: GameDefinition
     let editing: GameRecord?
@@ -22,6 +24,13 @@ struct CreateRecordView: View {
         self.game = game
         self.editing = editing
         _editModel = State(initialValue: editing.map { CreateRecordViewModel(game: game, editing: $0) })
+    }
+
+    /// Edit a game that is still waiting to be uploaded.
+    init(game: GameDefinition, pending: PendingGame) {
+        self.game = game
+        self.editing = pending.preview
+        _editModel = State(initialValue: CreateRecordViewModel(game: game, pending: pending))
     }
 
     private var isEditing: Bool { editing != nil }
@@ -145,6 +154,7 @@ struct CreateRecordView: View {
                     Button("Reset Draft", role: .destructive) {
                         showingResetConfirm = true
                     }
+                    .disabled(model.isSubmitting)
                 }
             }
         }
@@ -153,7 +163,7 @@ struct CreateRecordView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
-                    Task { await model.submit() }
+                    Task { await save() }
                 } label: {
                     if model.isSubmitting {
                         ProgressView()
@@ -164,24 +174,11 @@ struct CreateRecordView: View {
                 .disabled(!model.canSubmit || submittedDraft.model != nil)
             }
         }
-        .onChange(of: model.didSubmit) { _, record in
-            if let record {
-                if isEditing {
-                    userData.replaceRecord(record)
-                } else {
-                    userData.prependRecord(record)
-                }
-                let submitted = model
-                let achieved = submittedDraft.finish(submitted, in: draftStore)
-                Task { await userData.refreshPlayers() }
-
-                if achieved.isEmpty {
-                    dismiss()
-                } else {
-                    earnedAchievements = achieved
-                    showingAchievements = true
-                }
-            }
+        .autosavesDraft(model, in: draftStore)
+        .alert("Saved on this device", isPresented: $showingQueuedNotice) {
+            Button("OK") { showAchievementsOrDismiss() }
+        } message: {
+            Text("The server can't be reached right now. The game uploads by itself later; until then you'll find it in Records.")
         }
         .sheet(isPresented: $showingRoster) {
             RosterPickerSheet(alreadyPickedIDs: model.pickedSavedPlayerIDs) { picked in
@@ -205,10 +202,39 @@ struct CreateRecordView: View {
             Text("All entered data for this game will be cleared.")
         }
     }
+
+    /// Runs to the end even if the user leaves the form meanwhile, so a saved
+    /// game never leaves its draft behind.
+    private func save() async {
+        let submitted = model
+        await submitted.submit(to: pendingGames)
+        guard submitted.didSubmit != nil || submitted.isQueued else { return }
+
+        // `pendingGames` hands new records to `userData` itself.
+        if isEditing, !submitted.isEditingPendingGame, let record = submitted.didSubmit {
+            userData.replaceRecord(record)
+            Task { await userData.refreshPlayers() }
+        }
+        earnedAchievements = submittedDraft.finish(submitted, in: draftStore)
+        if submitted.isQueued {
+            showingQueuedNotice = true
+        } else {
+            showAchievementsOrDismiss()
+        }
+    }
+
+    private func showAchievementsOrDismiss() {
+        if earnedAchievements.isEmpty {
+            dismiss()
+        } else {
+            showingAchievements = true
+        }
+    }
 }
 
 #Preview {
     NavigationStack { CreateRecordView(game: GameCatalog.catan) }
         .environment(UserDataStore())
         .environment(DraftStore())
+        .environment(PendingGamesStore())
 }

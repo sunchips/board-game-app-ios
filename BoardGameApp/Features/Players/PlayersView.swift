@@ -4,6 +4,7 @@ struct PlayersView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(UserDataStore.self) private var userData
     @State private var showingAdd = false
+    @State private var confirmingSignOut = false
     @State private var showingDeleteAccount = false
     @State private var editing: SavedPlayer?
     @State private var mutationError: String?
@@ -52,6 +53,7 @@ struct PlayersView: View {
             }
         }
         .accountDeletion(isRequested: $showingDeleteAccount)
+        .signOutWarning(isPresented: $confirmingSignOut)
         .navigationTitle("Players")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -65,7 +67,9 @@ struct PlayersView: View {
                     if let email = auth.session?.user.email {
                         Text(email)
                     }
-                    Button("Sign Out", role: .destructive) { auth.signOut() }
+                    Button("Sign Out", role: .destructive) {
+                        if auth.pendingGames.games.isEmpty { auth.signOut() } else { confirmingSignOut = true }
+                    }
                     Button("Delete Account…", role: .destructive) { showingDeleteAccount = true }
                 } label: {
                     Image(systemName: "person.crop.circle")

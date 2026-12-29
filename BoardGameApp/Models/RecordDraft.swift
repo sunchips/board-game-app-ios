@@ -2,7 +2,7 @@ import Foundation
 
 /// In-memory record being edited in the create flow. When submitted, it's
 /// serialised with snake_case keys to match the board-game-record core schema.
-struct RecordDraft: Encodable, Sendable {
+struct RecordDraft: Codable, Hashable, Sendable {
     let game: String
     let variants: [String]
     let yearPublished: Int?
@@ -13,7 +13,7 @@ struct RecordDraft: Encodable, Sendable {
     let players: [PlayerDraft]
 }
 
-struct PlayerDraft: Encodable, Sendable {
+struct PlayerDraft: Codable, Hashable, Sendable {
     let name: String
     let email: String?
     let identity: String?

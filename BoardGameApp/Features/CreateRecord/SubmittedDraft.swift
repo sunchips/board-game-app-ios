@@ -16,7 +16,7 @@ struct SubmittedDraft {
         self.model = model
         // Edits never live in the store.
         if model.editingID == nil {
-            store.discard(slug: model.game.slug)
+            store.discard(model)
         }
         return AchievementsRevealView.check(game: model.game, players: model.players)
     }

@@ -50,9 +50,11 @@ private struct AccountDeletionModifier: ViewModifier {
     }
 
     private func run(askingApple: Bool) {
+        // Taken now: a request rejected during the deletion can end the session first.
+        let userID = auth.session?.user.id
         Task {
             guard await flow.run(askingApple: askingApple) else { return }
-            auth.finishAccountDeletion()
+            auth.finishAccountDeletion(of: userID)
         }
     }
 }
