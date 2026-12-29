@@ -20,19 +20,30 @@ final class AuthStore {
     private(set) var wasNewUser: Bool = false
 
     let userData: UserDataStore
+    let drafts: DraftStore
 
-    private static let sessionKey = "session"
+    private let sessionKey: String
     // nonisolated(unsafe) so deinit (which is nonisolated) can read it. The
     // token is set once during init and read once during deinit — both on the
     // main actor in practice — so the unsafety is benign.
     nonisolated(unsafe) private var expiryObserver: NSObjectProtocol?
 
-    init(userData: UserDataStore = UserDataStore()) {
+    init(
+        userData: UserDataStore = UserDataStore(),
+        drafts: DraftStore = DraftStore(),
+        sessionKey: String = "session",
+    ) {
         self.userData = userData
+        self.drafts = drafts
+        self.sessionKey = sessionKey
         restore()
         observeExpiryNotifications()
         if session != nil {
             Task { await userData.attach(session: session) }
+        } else {
+            // Signed out or expired since last launch: nobody owns the cached
+            // snapshots any more.
+            userData.clear()
         }
     }
 
@@ -53,7 +64,7 @@ final class AuthStore {
     var isSignedIn: Bool { session != nil && session?.isExpired == false }
 
     func restore() {
-        guard let raw = KeychainStore.read(Self.sessionKey),
+        guard let raw = KeychainStore.read(sessionKey),
               let data = raw.data(using: .utf8),
               let decoded = try? Self.decoder.decode(AuthSession.self, from: data),
               !decoded.isExpired
@@ -80,10 +91,18 @@ final class AuthStore {
     }
 
     func signOut() {
-        KeychainStore.delete(Self.sessionKey)
+        KeychainStore.delete(sessionKey)
         session = nil
         wasNewUser = false
-        Task { await userData.attach(session: nil) }
+        drafts.discardAll()
+        userData.clear()
+    }
+
+    /// Make `newSession` current. Drafts survive the same user signing back in
+    /// over an expired session, but never carry over to someone else.
+    func begin(_ newSession: AuthSession) {
+        if session?.user.id != newSession.user.id { drafts.discardAll() }
+        session = newSession
     }
 
     private func exchangeToken(identityToken: String, fullName: String?) async {
@@ -101,7 +120,7 @@ final class AuthStore {
             )
             try persist(newSession)
             wasNewUser = response.isNewUser
-            session = newSession
+            begin(newSession)
             await userData.attach(session: newSession)
         } catch let apiError as APIError {
             errorMessage = apiError.errorDescription ?? "Sign-in failed"
@@ -113,7 +132,7 @@ final class AuthStore {
     private func persist(_ session: AuthSession) throws {
         let data = try Self.encoder.encode(session)
         guard let json = String(data: data, encoding: .utf8) else { return }
-        try KeychainStore.save(json, for: Self.sessionKey)
+        try KeychainStore.save(json, for: sessionKey)
     }
 
     private static let encoder: JSONEncoder = {
