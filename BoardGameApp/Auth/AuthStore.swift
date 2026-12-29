@@ -24,6 +24,7 @@ final class AuthStore {
 
     let userData: UserDataStore
     let drafts: DraftStore
+    let pendingGames: PendingGamesStore
 
     private let sessionKey: String
     // nonisolated(unsafe) so deinit (which is nonisolated) can read it. The
@@ -34,15 +35,18 @@ final class AuthStore {
     init(
         userData: UserDataStore = UserDataStore(),
         drafts: DraftStore = DraftStore(),
+        pendingGames: PendingGamesStore? = nil,
         sessionKey: String = "session",
     ) {
         self.userData = userData
         self.drafts = drafts
+        self.pendingGames = pendingGames ?? PendingGamesStore(userData: userData)
         self.sessionKey = sessionKey
         restore()
         observeExpiryNotifications()
-        if session != nil {
+        if let session {
             Task { await userData.attach(session: session) }
+            openUserFiles(for: session)
         } else {
             // Signed out or expired since last launch: nobody owns the cached
             // snapshots any more.
@@ -98,7 +102,13 @@ final class AuthStore {
         session = nil
         wasNewUser = false
         drafts.discardAll()
+        pendingGames.detach()
         userData.clear()
+    }
+
+    private func openUserFiles(for session: AuthSession) {
+        pendingGames.attach(session: session)
+        drafts.open(for: session.user.id, submittedIDs: Set(pendingGames.games.map(\.id)))
     }
 
     /// Make `newSession` current. Drafts survive the same user signing back in
@@ -106,6 +116,7 @@ final class AuthStore {
     func begin(_ newSession: AuthSession) {
         if session?.user.id != newSession.user.id { drafts.discardAll() }
         session = newSession
+        openUserFiles(for: newSession)
     }
 
     private func exchangeToken(identityToken: String, fullName: String?) async {
@@ -139,9 +150,10 @@ final class AuthStore {
         try KeychainStore.save(json, for: sessionKey)
     }
 
-    /// Call once the server has confirmed the account is gone.
-    func finishAccountDeletion() {
+    /// Call once the server has confirmed that `userID`'s account is gone.
+    func finishAccountDeletion(of userID: UUID?) {
         signOut()
+        if let userID { pendingGames.purgeQueue(for: userID) }
         URLCache.shared.removeAllCachedResponses()
         didDeleteAccount = true
     }

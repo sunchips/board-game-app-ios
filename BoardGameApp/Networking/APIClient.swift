@@ -82,17 +82,31 @@ actor APIClient {
         try await send(request: buildRequest(path: "/api/records/\(id.uuidString)"))
     }
 
-    func createRecord(_ body: RecordDraft) async throws -> GameRecord {
-        var request = buildRequest(path: "/api/records")
+    /// Repeating a call with the same `idempotencyKey` returns the record the
+    /// first one created. `sessionToken` pins the request to that session rather
+    /// than whichever is current by the time it is sent.
+    func createRecord(
+        _ body: RecordDraft,
+        idempotencyKey: UUID,
+        sessionToken: String,
+    ) async throws -> GameRecord {
+        var request = buildRequest(path: "/api/records", requiresAuth: false)
         request.httpMethod = "POST"
+        request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(idempotencyKey.uuidString, forHTTPHeaderField: "Idempotency-Key")
+        // The user may be waiting, and giving up early is harmless here.
+        request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try encoder.encode(body)
         return try await send(request: request)
     }
 
-    func updateRecord(id: UUID, body: RecordDraft) async throws -> GameRecord {
+    func updateRecord(id: UUID, body: RecordDraft, sessionToken: String? = nil) async throws -> GameRecord {
         var request = buildRequest(path: "/api/records/\(id.uuidString)")
         request.httpMethod = "PUT"
+        if let sessionToken {
+            request.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try encoder.encode(body)
         return try await send(request: request)

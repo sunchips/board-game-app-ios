@@ -2,13 +2,17 @@ import SwiftUI
 
 struct RecordsListView: View {
     @Environment(UserDataStore.self) private var userData
+    @Environment(PendingGamesStore.self) private var pendingGames
     @State private var mutationError: String?
+    @State private var editingPending: PendingGame?
 
     private var filtered: FilteredRecordsStore { userData.filteredRecords }
 
     var body: some View {
         Group {
-            if filtered.game != nil {
+            if showsOnlyPendingGames {
+                List { PendingGamesSection(game: filtered.game, editing: $editingPending) }
+            } else if filtered.game != nil {
                 filteredContent
             } else if userData.isHydratingRecords && userData.records.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -55,14 +59,30 @@ struct RecordsListView: View {
         .navigationDestination(for: GameRecord.self) { record in
             RecordDetailView(record: record)
         }
-        .refreshable {
+        .refreshable { await refresh() }
+        .pendingGameEditor($editingPending)
+        .mutationErrorAlert("Couldn't delete record", message: $mutationError)
+    }
+
+    /// Uploads first, so the reloaded list includes what was waiting. Runs in its
+    /// own task because uploads redraw the list, which can cancel `.refreshable`'s.
+    private func refresh() async {
+        await Task {
+            await pendingGames.sync()
             if filtered.game != nil {
                 await filtered.refresh()
             } else {
                 await userData.refreshRecords()
             }
-        }
-        .mutationErrorAlert("Couldn't delete record", message: $mutationError)
+        }.value
+    }
+
+    /// There are games waiting to upload and no records to list them with.
+    private var showsOnlyPendingGames: Bool {
+        let hasRecords = filtered.game == nil
+            ? !userData.records.isEmpty
+            : !filtered.records.isEmpty || filtered.hasMore
+        return !hasRecords && !pendingGames.games(of: filtered.game).isEmpty
     }
 
     @ViewBuilder
@@ -101,6 +121,8 @@ struct RecordsListView: View {
 
     private func list(of records: [GameRecord], footer: RecordsListFooter) -> some View {
         List {
+            PendingGamesSection(game: filtered.game, editing: $editingPending)
+
             ForEach(records) { record in
                 NavigationLink(value: record) {
                     RecordRow(record: record)
@@ -127,7 +149,7 @@ struct RecordsListView: View {
     }
 }
 
-private struct RecordRow: View {
+struct RecordRow: View {
     let record: GameRecord
 
     private var gameName: String {
@@ -174,4 +196,5 @@ private struct RecordRow: View {
 #Preview {
     NavigationStack { RecordsListView() }
         .environment(UserDataStore())
+        .environment(PendingGamesStore())
 }
