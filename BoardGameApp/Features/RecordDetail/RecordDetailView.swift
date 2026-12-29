@@ -1,7 +1,9 @@
 import SwiftUI
 
 struct RecordDetailView: View {
-    let record: GameRecord
+    /// The value this screen was pushed with. Render `record` instead: this one
+    /// goes stale as soon as the session is edited.
+    private let pushedRecord: GameRecord
 
     @Environment(UserDataStore.self) private var userData
     @Environment(\.dismiss) private var dismiss
@@ -9,6 +11,17 @@ struct RecordDetailView: View {
     @State private var isDeleting = false
     @State private var isEditing = false
     @State private var mutationError: String?
+    /// Newest version seen in the store, so the screen keeps its content while
+    /// it pops after a delete, or if a refresh drops the record from the list.
+    @State private var lastKnownRecord: GameRecord?
+
+    init(record: GameRecord) {
+        pushedRecord = record
+    }
+
+    private var record: GameRecord {
+        userData.latestVersion(of: lastKnownRecord ?? pushedRecord)
+    }
 
     private var gameDefinition: GameDefinition? { GameCatalog.find(slug: record.game) }
     private var displayName: String { gameDefinition?.displayName ?? record.game }
@@ -107,6 +120,7 @@ struct RecordDetailView: View {
                 LabeledContent("Created", value: record.createdAt.formatted(date: .abbreviated, time: .shortened))
             }
         }
+        .onChange(of: record, initial: true) { _, latest in lastKnownRecord = latest }
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -134,9 +148,8 @@ struct RecordDetailView: View {
         }
         .sheet(isPresented: $isEditing) {
             if let game = gameDefinition {
-                let current = userData.records.first(where: { $0.id == record.id }) ?? record
                 NavigationStack {
-                    CreateRecordView(game: game, editing: current)
+                    CreateRecordView(game: game, editing: record)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Cancel") { isEditing = false }
