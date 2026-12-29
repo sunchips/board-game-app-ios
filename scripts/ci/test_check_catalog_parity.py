@@ -13,7 +13,7 @@ SWIFT = """
 /* A comment with GameDefinition( and "quotes" /* nested */ */
 struct GameDefinition { let scoreFormula: [String: Int]? }
 enum GameCatalog {
-    static let all: [GameDefinition] = [duel].sorted { $0.slug < $1.slug }
+    static let bundled: [GameDefinition] = [duel].sorted { $0.slug < $1.slug }
     static let duel = GameDefinition(
         slug: "duel", displayName: "Duel: \\"The\\" Game, 2nd", yearPublished: 2012,
         identityOptions: ["red", "blue"], // trailing, comment ]
@@ -40,6 +40,9 @@ def end_state(**props):
 
 def schema():
     return {
+        "title": 'Duel: "The" Game, 2nd — Base',
+        "x-field-groups": {"A (b)": ["crown"]},
+        "x-achievements": [{"slug": "ach_win", "name": "Win", "description": "x"}],
         "x-score-formula": {"vp": 1, "debt": -1, "crown": 2},
         "properties": {"players": {"items": {"properties": {
             "identity": {"enum": ["blue", "red"]},
@@ -92,8 +95,14 @@ class ParityTests(unittest.TestCase):
             "identities missing from the app: blue": ('["red", "blue"]', '["red"]'),
             "variants missing from the app: extra": ('variantOptions: ["extra"],', ""),
             "scoreFormula is": ('"debt": -1', '"debt": 1'),
+            "displayName is": ("Game, 2nd", "Game, 3rd"),
+            "vp label is 'Points', schema says 'VP'": ('label: "VP"', 'label: "Points"'),
+            "crown group is None": (', group: "A (b)"', ""),
+            "supportsTeams is True": ("supportsTeams: false", "supportsTeams: true"),
+            "requiredVariantCount is 1": ('variantOptions: ["extra"],', 'variantOptions: ["extra"], requiredVariantCount: 1,'),
+            "ach_win name is 'Won'": ('name: "Win"', 'name: "Won"'),
             "yearPublished is 2013": ("yearPublished: 2012", "yearPublished: 2013"),
-            "not listed in `all`": ("= [duel]", "= []"),
+            "not listed in `bundled`": ("= [duel]", "= []"),
         }
         for expected, (old, new) in cases.items():
             with self.subTest(expected):
@@ -101,8 +110,10 @@ class ParityTests(unittest.TestCase):
                 self.assertTrue(any(expected.removeprefix("duel: ") in e for e in errors), errors)
 
     def test_missing_and_unknown_games(self):
-        errors, _ = self.check(swift=self.swap('slug: "duel"', 'slug: "other"'))
-        self.assertEqual(len(errors), 2, errors)
+        errors, warnings = self.check(swift=self.swap('slug: "duel"', 'slug: "other"'))
+        self.assertEqual(len(errors), 1, errors)
+        # A game the app does not bundle is fine: it comes from the server.
+        self.assertEqual(len(warnings), 1, warnings)
 
     def test_non_literal_fields_fail_loudly(self):
         self.assert_error("not a plain literal", swift=self.swap('["red", "blue"]', "colors"))

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Compare the app's hardcoded game catalog with the board-game-record schemas.
+"""Compare the app's bundled game catalog with the board-game-record schemas.
 
     python3 scripts/ci/check_catalog_parity.py [--record-repo ../board-game-record]
 
 Reads every `GameDefinition(...)` literal in the app's Swift sources, wherever
 the file lives, and compares slugs, years, identities, variants, end-state
-keys, types, min/max and score formulas with games/<slug>/. Standard library
-only. Exits 0 when they agree, 1 on any difference or on a definition it
-cannot read (a literal it cannot evaluate is never silently skipped).
+keys, types, min/max, score formulas and the presentation x- keys with
+games/<slug>/. Achievement conditions are not compared, since the app builds
+them with code. Standard library only. Exits 0 when they agree, 1 on any
+difference or on a definition it cannot read (a literal it cannot evaluate is
+never silently skipped). A schema without a bundled definition is only a
+warning: the app gets that game from the server.
 """
 
 from __future__ import annotations
@@ -198,6 +201,8 @@ class Game:
     fields: dict[str, Field]
     formula: dict[str, int]
     achievements: list[str] = field(default_factory=list)
+    # What players see, by description, e.g. "vp label" -> "Victory Points".
+    shown: dict[str, object] = field(default_factory=dict)
 
 
 def expect(value: object, kind: type | tuple, what: str) -> object:
@@ -217,6 +222,49 @@ def strings(value: object, what: str) -> list[str]:
 
 def optional_int(value: object, what: str) -> int | None:
     return None if value is None else expect(value, int, what)
+
+
+def label_from_key(key: str) -> str:
+    """Same rule as labelFromKey in the server's GamePresentation.kt."""
+    return " ".join("VP" if w == "vp" else w[:1].upper() + w[1:] for w in key.split("_"))
+
+
+FLAGS = {"supportsTeams": "x-teams", "supportsElimination": "x-elimination",
+         "isCooperative": "x-cooperative"}
+
+
+def shown_from_call(call: Call) -> dict[str, object]:
+    shown = {name: call.get(name, False) for name in FLAGS}
+    shown["displayName"] = call.get("displayName")
+    shown["requiredVariantCount"] = call.get("requiredVariantCount")
+    for item in call.get("endStateFields"):
+        shown[f"{item.get('key')} label"] = item.get("label")
+        shown[f"{item.get('key')} group"] = item.get("group")
+    for item in call.get("achievements", []):
+        for member in ("name", "description"):
+            shown[f"{item.get('slug')} {member}"] = item.get(member)
+    for what, value in shown.items():
+        if isinstance(value, (Opaque, Call)):
+            expect(value, str, what)
+    return shown
+
+
+def shown_from_schemas(slug: str, base: dict, schemas: list[dict], keys: list[str]) -> dict[str, object]:
+    shown = {name: base.get(key, False) for name, key in FLAGS.items()}
+    title = base.get("title", "").split(" — ")[0].strip()
+    shown["displayName"] = base.get("x-display-name") or title or label_from_key(slug.replace("-", "_"))
+    shown["requiredVariantCount"] = base.get("x-required-variant-count")
+    labels, groups = {}, {}
+    for schema in schemas:
+        labels |= schema.get("x-field-labels", {})
+        groups |= {k: name for name, members in schema.get("x-field-groups", {}).items() for k in members}
+    for key in keys:
+        shown[f"{key} label"] = labels.get(key) or label_from_key(key)
+        shown[f"{key} group"] = groups.get(key)
+    for item in base.get("x-achievements", []):
+        for member in ("name", "description"):
+            shown[f"{item['slug']} {member}"] = item[member]
+    return shown
 
 
 def game_from_call(call: Call, slug: str) -> Game:
@@ -251,6 +299,7 @@ def game_from_call(call: Call, slug: str) -> Game:
         fields=fields,
         formula=formula or {},
         achievements=achievements,
+        shown=shown_from_call(call),
     )
 
 
@@ -272,8 +321,8 @@ def read_swift(root: Path) -> SwiftCatalog:
         listed: set[str] | None = None
         named: dict[str, str] = {}
         for i in range(len(tokens) - 1):
-            # `static let all: [GameDefinition] = [a, b, ...]`
-            if [t for _, t in tokens[i:i + 8]] == ["let", "all", ":", "[", "GameDefinition", "]", "=", "["]:
+            # `static let bundled: [GameDefinition] = [a, b, ...]`
+            if [t for _, t in tokens[i:i + 8]] == ["let", "bundled", ":", "[", "GameDefinition", "]", "=", "["]:
                 body = tokens[i + 8:closing(tokens, i + 7)]
                 listed = {text for kind, text in body if kind == "ident"}
             if tokens[i:i + 2] != [("ident", "GameDefinition"), ("punct", "(")]:
@@ -293,7 +342,7 @@ def read_swift(root: Path) -> SwiftCatalog:
         if listed is not None:
             for name, slug in named.items():
                 if name not in listed:
-                    catalog.errors.append(f"{slug}: `{name}` is defined but not listed in `all`")
+                    catalog.errors.append(f"{slug}: `{name}` is defined but not listed in `bundled`")
     return catalog
 
 
@@ -311,8 +360,10 @@ def read_schemas(root: Path) -> tuple[dict[tuple[str, int | None], Game], list[s
             continue
         variant_paths = [p for p in sorted(folder.glob("*.schema.json")) if p != base]
         game = Game(slug, year, [], [p.name.removesuffix(".schema.json") for p in variant_paths], {}, {})
-        for path in [base, *variant_paths]:
-            schema = json.loads(path.read_text(encoding="utf-8"))
+        loaded = [(p, json.loads(p.read_text(encoding="utf-8"))) for p in [base, *variant_paths]]
+        # A folder's year wins over the schema's, as on the server.
+        game.year = year or loaded[0][1].get("x-year-published")
+        for path, schema in loaded:
             game.formula.update(schema.get("x-score-formula", {}))
             player = (schema.get("properties", {}).get("players", {})
                       .get("items", {}).get("properties", {}))
@@ -328,6 +379,8 @@ def read_schemas(root: Path) -> tuple[dict[tuple[str, int | None], Game], list[s
                     errors.append(f"{slug}: {path.name}: {key!r} has no integer/boolean type")
                     continue
                 game.fields[key] = Field(spec["type"], spec.get("minimum"), spec.get("maximum"))
+        game.achievements = [a["slug"] for a in loaded[0][1].get("x-achievements", [])]
+        game.shown = shown_from_schemas(slug, loaded[0][1], [s for _, s in loaded], list(game.fields))
         games[slug, year] = game
     return games, errors
 
@@ -345,8 +398,8 @@ def diff_sets(what: str, app: set[str], schema: set[str]) -> list[str]:
 
 def compare(app: Game, schema: Game, check_formula: bool) -> tuple[list[str], list[str]]:
     errors, warnings = [], []
-    if schema.year is not None and app.year != schema.year:
-        errors.append(f"yearPublished is {app.year}, the schema folder says {schema.year}")
+    if app.year != schema.year:
+        errors.append(f"yearPublished is {app.year}, the schema says {schema.year}")
     errors += diff_sets("identities", set(app.identities), set(schema.identities))
     errors += diff_sets("variants", set(app.variants), set(schema.variants))
     # Achievements are written into end_state as booleans under their slug, so
@@ -369,6 +422,10 @@ def compare(app: Game, schema: Game, check_formula: bool) -> tuple[list[str], li
             message = f"{key}: min is {ours.min}, schema says {theirs.min}"
             # Swift's `min` is a plain Int, so "no minimum" cannot be written.
             (warnings if theirs.min is None else errors).append(message)
+    errors += diff_sets("achievements", set(app.achievements), set(schema.achievements))
+    for what in sorted(app.shown.keys() & schema.shown.keys()):
+        if app.shown[what] != schema.shown[what]:
+            errors.append(f"{what} is {app.shown[what]!r}, schema says {schema.shown[what]!r}")
     if check_formula and app.formula != schema.formula:
         errors.append(f"scoreFormula is {app.formula or None}, schema says {schema.formula or None}")
     return errors, warnings
@@ -404,7 +461,7 @@ def run(app_root: Path, record_root: Path) -> tuple[list[str], list[str], int]:
         warnings += [f"{game.slug}: {m}" for m in soft]
     for slug, year in schemas.keys() - matched:
         if slug not in unread:
-            errors.append(f"{slug}: has a schema but no GameDefinition in the app")
+            warnings.append(f"{slug}: not bundled; the app needs the server to show it")
     return sorted(errors), sorted(warnings), len(matched)
 
 
