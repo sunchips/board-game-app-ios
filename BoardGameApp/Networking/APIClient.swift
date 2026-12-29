@@ -55,8 +55,9 @@ actor APIClient {
 
     // MARK: - Games / records
 
-    func listGames() async throws -> [GameSummary] {
-        try await send(request: buildRequest(path: "/api/games"))
+    /// The raw body, because `CatalogStore` keeps it on disk as it came.
+    func gameCatalogData() async throws -> Data {
+        try await execute(request: buildRequest(path: "/api/games")).0
     }
 
     func listRecords(game: String? = nil, limit: Int = 100) async throws -> [GameRecord] {

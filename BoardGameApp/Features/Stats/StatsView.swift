@@ -167,8 +167,7 @@ private struct GameStatsRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(stats.game)
-                .resizable()
+            GameImage(slug: stats.game)
                 .aspectRatio(contentMode: .fill)
                 .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 8))

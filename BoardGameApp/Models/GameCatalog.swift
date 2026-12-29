@@ -1,15 +1,14 @@
 import Foundation
 
-/// Hardcoded definitions for each supported game. Mirrors the JSON Schemas in
-/// `board-game-record` — one entry per `games/<slug>/<slug>.schema.json`.
+/// What the app needs to know about a game. Comes from the server (`RemoteGame`)
+/// or, before the first answer and offline, from the literals in `GameCatalog`.
 ///
 /// The identity and end-state field lists drive the UI in `CreateRecordView`:
 /// - `identityOptions` → Picker shown when non-empty.
 /// - `endStateFields` → one Stepper (integer) or Toggle (boolean) per entry.
 ///
-/// Keep keys in sync with the schema `propertyNames.enum` and min/max with the
-/// schema `properties.<key>.minimum` / `maximum`. The Swift test suite validates
-/// that every supported slug has a non-empty definition.
+/// The literals mirror the JSON Schemas in `board-game-record`, and
+/// `scripts/ci/check_catalog_parity.py` fails when they drift apart.
 struct GameDefinition: Identifiable, Hashable, Sendable {
     var id: String { slug }
     let slug: String
@@ -93,7 +92,7 @@ struct GameAchievement: Identifiable, Hashable, Sendable {
     let condition: AchievementCondition
 
     func isMet(integers: [String: Int], booleans: [String: Bool]) -> Bool {
-        condition.isMet(integers: integers, booleans: booleans)
+        condition.isSupported && condition.isMet(integers: integers, booleans: booleans)
     }
 }
 
@@ -104,6 +103,8 @@ indirect enum AchievementCondition: Hashable, Sendable {
     case booleanEquals(key: String, value: Bool)
     case anyOf([AchievementCondition])
     case allOf([AchievementCondition])
+    /// A kind this version of the app doesn't know. Never met.
+    case unsupported
 
     func isMet(integers: [String: Int], booleans: [String: Bool]) -> Bool {
         switch self {
@@ -119,12 +120,21 @@ indirect enum AchievementCondition: Hashable, Sendable {
             return conditions.contains { $0.isMet(integers: integers, booleans: booleans) }
         case .allOf(let conditions):
             return conditions.allSatisfy { $0.isMet(integers: integers, booleans: booleans) }
+        case .unsupported:
+            return false
         }
     }
 }
 
 enum GameCatalog {
-    static let all: [GameDefinition] = [
+    /// Every game on offer: the bundled ones, updated and extended by the
+    /// server's list. Safe to read from any thread; views that do so update when
+    /// the list changes.
+    static var all: [GameDefinition] { CatalogStore.shared.games }
+
+    /// Fallback for the first launch and for working offline. A new game does not
+    /// have to be added here.
+    static let bundled: [GameDefinition] = [
         bunnyKingdom,
         calico,
         canvas,

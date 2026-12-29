@@ -4,7 +4,7 @@ import Observation
 @MainActor
 @Observable
 final class CreateRecordViewModel {
-    let game: GameDefinition
+    private(set) var game: GameDefinition
 
     /// The day played. Kept as a plain day, not an instant, so it does not
     /// shift if the device changes time zone while the form is open.
@@ -98,6 +98,23 @@ final class CreateRecordViewModel {
         } else {
             self.players = []
         }
+    }
+
+    /// Move a draft to a newer definition of its game, keeping what was entered.
+    /// Fields that are new start at their defaults; values the game no longer
+    /// has are not sent.
+    func adopt(_ newer: GameDefinition) {
+        guard newer.slug == game.slug, newer != game else { return }
+        game = newer
+        let blank = PlayerEntry.blank(for: newer)
+        teamIntegers.merge(blank.integers) { entered, _ in entered }
+        teamBooleans.merge(blank.booleans) { entered, _ in entered }
+        for index in players.indices {
+            players[index].integers.merge(blank.integers) { entered, _ in entered }
+            players[index].booleans.merge(blank.booleans) { entered, _ in entered }
+            if !newer.identityOptions.contains(players[index].identity) { players[index].identity = "" }
+        }
+        selectedVariants.formIntersection(newer.variantOptions)
     }
 
     var isPristine: Bool {

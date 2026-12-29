@@ -36,6 +36,7 @@ final class DraftStore {
 
     func draft(for game: GameDefinition) -> CreateRecordViewModel {
         if let existing = drafts[game.slug] {
+            existing.adopt(game)
             return existing
         }
         let vm = CreateRecordViewModel(game: game)

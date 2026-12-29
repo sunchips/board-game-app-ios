@@ -45,10 +45,11 @@ struct PlayerEditorView: View {
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
 
-            if !game.identityOptions.isEmpty {
+            let identities = game.identityChoices(including: entry.identity)
+            if !identities.isEmpty {
                 Picker("Identity", selection: $entry.identity) {
                     Text("—").tag("")
-                    ForEach(game.identityOptions, id: \.self) { opt in
+                    ForEach(identities, id: \.self) { opt in
                         Text(opt.replacingOccurrences(of: "-", with: " ").capitalized).tag(opt)
                     }
                 }
