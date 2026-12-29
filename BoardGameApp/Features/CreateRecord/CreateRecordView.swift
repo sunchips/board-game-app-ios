@@ -48,7 +48,8 @@ struct CreateRecordView: View {
                 }
                 .onDelete { model.removePlayer(at: $0) }
 
-                if let me = userData.players.first(where: \.isSelf), !model.hasSelf {
+                if let me = userData.players.first(where: \.isSelf),
+                   !model.hasSelf, !model.pickedSavedPlayerIDs.contains(me.id) {
                     Button {
                         model.addPlayers(from: [me])
                     } label: {
