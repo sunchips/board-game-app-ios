@@ -133,7 +133,7 @@ final class CreateRecordViewModel {
     /// SavedPlayer ids currently represented in the draft. Used by the roster
     /// picker to disable rows that would otherwise be duplicate-adds.
     var pickedSavedPlayerIDs: Set<UUID> {
-        Set(players.compactMap(\.savedPlayerID))
+        Set(players.compactMap(\.linkedPlayerID))
     }
 
     /// Winners follow the player, not the position: a removed winner is
@@ -210,6 +210,9 @@ struct PlayerEntry: Identifiable, Hashable {
     /// recognise the player without resorting to fragile name matching.
     /// `nil` for manual entries.
     var savedPlayerID: UUID? = nil
+    /// Name the record was stored with, set only on the edit path. See
+    /// `linkedPlayerID`.
+    var recordedName: String? = nil
     var name: String = ""
     var email: String = ""
     var identity: String = ""
@@ -218,6 +221,16 @@ struct PlayerEntry: Identifiable, Hashable {
     var isSelf: Bool = false
     var integers: [String: Int]
     var booleans: [String: Bool]
+
+    /// Roster row this entry currently stands for. Typing a different name over
+    /// a stored player means a different person, so the link is dropped and the
+    /// server resolves the new name; restoring the name restores the link.
+    var linkedPlayerID: UUID? {
+        guard let recordedName else { return savedPlayerID }
+        let typed = name.trimmingCharacters(in: .whitespaces)
+        let recorded = recordedName.trimmingCharacters(in: .whitespaces)
+        return typed.caseInsensitiveCompare(recorded) == .orderedSame ? savedPlayerID : nil
+    }
 
     static func blank(for game: GameDefinition) -> PlayerEntry {
         var integers: [String: Int] = [:]
@@ -246,6 +259,7 @@ struct PlayerEntry: Identifiable, Hashable {
     static func from(player: RecordPlayer, game: GameDefinition) -> PlayerEntry {
         var entry = PlayerEntry.blank(for: game)
         entry.savedPlayerID = player.savedPlayerID
+        entry.recordedName = player.name
         entry.name = player.name
         entry.email = player.email ?? ""
         entry.identity = player.identity ?? ""
@@ -280,7 +294,7 @@ struct PlayerEntry: Identifiable, Hashable {
             team: game.supportsTeams ? team : nil,
             eliminated: game.supportsElimination ? eliminated : nil,
             endState: endState,
-            savedPlayerID: savedPlayerID,
+            savedPlayerID: linkedPlayerID,
         )
     }
 }

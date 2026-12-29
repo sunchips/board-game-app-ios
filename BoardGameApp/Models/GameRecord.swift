@@ -26,7 +26,12 @@ struct RecordPlayer: Codable, Hashable, Sendable {
     let savedPlayerID: UUID?
 
     enum CodingKeys: String, CodingKey {
-        case name, email, identity, team, eliminated, endState, savedPlayerID
+        case name, email, identity, team, eliminated, endState
+        // APIClient decodes with .convertFromSnakeCase, which turns
+        // `saved_player_id` into `savedPlayerId` (not `...ID`), so the key has
+        // to be spelled that way to match. Snapshots written before this key
+        // changed simply decode without the link.
+        case savedPlayerID = "savedPlayerId"
     }
 }
 
