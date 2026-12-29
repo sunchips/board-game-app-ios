@@ -41,6 +41,9 @@ private struct SignedInTabs: View {
             Tab("Players", systemImage: "person.2.fill") {
                 NavigationStack { PlayersView() }
             }
+            Tab("Stats", systemImage: "chart.bar.fill") {
+                NavigationStack { StatsView() }
+            }
         }
     }
 }
