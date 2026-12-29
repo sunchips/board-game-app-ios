@@ -1,0 +1,119 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  catalog-parity:
+    name: Catalog matches schemas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RECORD_REPO: ${{ github.repository_owner }}/board-game-record
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: board-game-app-ios
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Pick the board-game-record branch
+        id: record
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          # Exit code 2 means the branch does not exist; anything else is a real failure.
+          status=0
+          git ls-remote --exit-code "https://github.com/$RECORD_REPO.git" "refs/heads/$BRANCH" || status=$?
+          case $status in
+            0) ref=$BRANCH ;;
+            2) ref=main ;;
+            *) exit "$status" ;;
+          esac
+          echo "Comparing with board-game-record@$ref"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.RECORD_REPO }}
+          ref: refs/heads/${{ steps.record.outputs.ref }}
+          path: board-game-record
+          persist-credentials: false
+      - name: Test the parity script
+        run: python3 -m unittest discover -s board-game-app-ios/scripts/ci
+      - name: Compare the app catalog with the schemas
+        run: python3 board-game-app-ios/scripts/ci/check_catalog_parity.py --record-repo board-game-record
+
+  build-and-test:
+    name: Build and test
+    # Ships Xcode 26.x and iOS 26.x simulators; macos-15 and xcode-27 do not fit.
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check that Xcode 26 is selected
+        run: |
+          xcodebuild -version
+          [[ "$(xcodebuild -version)" == "Xcode 26."* ]]
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cp Config/Secrets.xcconfig.example Config/Secrets.xcconfig
+          xcodegen generate
+      - name: Boot a simulator
+        run: |
+          udid=$(python3 scripts/ci/pick_simulator.py 26)
+          echo "SIMULATOR_UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid"
+      - name: Build
+        run: |
+          mkdir -p "$RUNNER_TEMP/xcode"
+          if ! xcodebuild build-for-testing \
+            -project BoardGameApp.xcodeproj -scheme BoardGameApp \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/xcode/Build.xcresult" \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            > "$RUNNER_TEMP/xcode/build.log" 2>&1
+          then
+            python3 scripts/ci/summarize_xcodebuild.py "$RUNNER_TEMP/xcode/build.log"
+            exit 1
+          fi
+      - name: Test
+        run: |
+          status=0
+          xcodebuild test-without-building \
+            -project BoardGameApp.xcodeproj -scheme BoardGameApp \
+            -destination "id=$SIMULATOR_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/xcode/Tests.xcresult" \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            > "$RUNNER_TEMP/xcode/test.log" 2>&1 || status=$?
+          python3 scripts/ci/summarize_xcodebuild.py \
+            "$RUNNER_TEMP/xcode/test.log" "$RUNNER_TEMP/xcode/Tests.xcresult"
+          exit "$status"
+      - name: Upload logs and result bundles
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: xcode-results
+          path: ${{ runner.temp }}/xcode
+          if-no-files-found: ignore
+          retention-days: 7
