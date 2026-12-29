@@ -26,6 +26,7 @@ BoardGameApp/
 ├── Networking/             # APIClient (URLSession actor, snake_case codable), errors
 └── Features/               # GamePicker, CreateRecord, RecordsList, RecordDetail, Players, Stats, Login
 BoardGameAppTests/          # Swift Testing
+BoardGameAppScreens/        # UI test that takes the screenshots
 scripts/ci/                 # catalog parity check, CI helpers
 project.yml                 # XcodeGen project definition
 ```
@@ -79,7 +80,7 @@ xcodebuild test \
 
 Use any iOS 26 simulator you have; `xcrun simctl list devices available` shows them.
 
-The **Tests** workflow runs on pull requests and pushes to `main`. It builds and tests with Xcode 26, and compares the bundled games with the schemas:
+The **Tests** workflow runs on pull requests and on pushes to `main` and `claude/**`. It builds and tests with Xcode 26, takes screenshots of every main screen in light and dark mode (the `screenshots` artifact of the run), and compares the bundled games with the schemas:
 
 ```bash
 python3 scripts/ci/check_catalog_parity.py    # needs ../board-game-record
@@ -87,6 +88,10 @@ python3 -m unittest discover -s scripts/ci    # tests of the check itself
 ```
 
 The check fails when a bundled game differs from its schema in keys, types, limits, identities, variants, score formula, labels or achievements. A schema without a bundled game is only a warning. In CI it uses the `board-game-record` branch with the same name, or `main` if there is none.
+
+Pushes run on a self-hosted runner, a Mac mini with the label `board-game-mac`. Pull requests run on GitHub's own Macs, and must stay there: the repository is public, and a pull request can contain anyone's code. For the same reason, keep **Settings → Actions → General → Approval for running fork pull request workflows** on "Require approval for all external contributors", and read a fork's changes to `.github/` before approving its run.
+
+To take the screenshots yourself, start `python3 scripts/ci/demo_server.py` and test the `BoardGameAppScreens` scheme. It opens the app signed in with sample data, which only debug builds can do.
 
 ## Where the games come from
 

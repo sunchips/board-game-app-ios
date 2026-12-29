@@ -71,6 +71,12 @@ final class AuthStore {
     var isSignedIn: Bool { session != nil && session?.isExpired == false }
 
     func restore() {
+        #if DEBUG
+        if let demo = DemoMode.session {
+            session = demo
+            return
+        }
+        #endif
         guard let raw = KeychainStore.read(sessionKey),
               let data = raw.data(using: .utf8),
               let decoded = try? Self.decoder.decode(AuthSession.self, from: data),

@@ -95,6 +95,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sanchitb.boardgamerecorder.tests
         GENERATE_INFOPLIST_FILE: YES
 
+  # Opens every main screen and attaches a screenshot of it. Needs
+  # scripts/ci/demo_server.py, so it has its own scheme.
+  BoardGameAppScreens:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: BoardGameAppScreens
+    dependencies:
+      - target: BoardGameApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sanchitb.boardgamerecorder.screens
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   BoardGameApp:
     build:
@@ -108,3 +122,12 @@ schemes:
       config: Debug
     archive:
       config: Release
+  BoardGameAppScreens:
+    build:
+      targets:
+        BoardGameApp: [test]
+        BoardGameAppScreens: [test]
+    test:
+      config: Debug
+      targets:
+        - BoardGameAppScreens
