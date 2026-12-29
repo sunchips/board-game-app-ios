@@ -91,7 +91,7 @@ The check fails when a bundled game differs from its schema in keys, types, limi
 
 Pushes run on a self-hosted runner, a Mac mini with the label `board-game-mac`. Pull requests run on GitHub's own Macs, and must stay there: the repository is public, and a pull request can contain anyone's code. For the same reason, keep **Settings → Actions → General → Approval for running fork pull request workflows** on "Require approval for all external contributors", and read a fork's changes to `.github/` before approving its run.
 
-To take the screenshots yourself, start `python3 scripts/ci/demo_server.py` and test the `BoardGameAppScreens` scheme. It opens the app signed in with sample data, which only debug builds can do.
+To take the screenshots yourself, start `python3 scripts/ci/demo_server.py` and test the `BoardGameAppScreens` scheme. For dark mode, first run `xcrun simctl ui booted appearance dark` and pass `TEST_RUNNER_APPEARANCE=dark` to `xcodebuild`. The tests open the app signed in with sample data, which only debug builds can do.
 
 ## Where the games come from
 
