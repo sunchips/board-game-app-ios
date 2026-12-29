@@ -1,6 +1,6 @@
 # board-game-app-ios
 
-SwiftUI iOS app for recording board-game sessions against the [`board-game-server`](../board-game-server/) backend. Pick from 16 supported games, fill in a tailored form for that game's end-state, and browse past records.
+SwiftUI iOS app for recording board-game sessions against the [`board-game-server`](../board-game-server/) backend. Pick a game, fill in a form tailored to its end-state, browse past records, and see win rates and head-to-head results. The list of games comes from the server, so a new game needs no app update; 20 games are bundled for offline use.
 
 ## Stack
 
@@ -14,26 +14,20 @@ SwiftUI iOS app for recording board-game sessions against the [`board-game-serve
 
 ```
 BoardGameApp/
-├── BoardGameAppApp.swift            # @main TabView (Create + Records)
-├── Info.plist
-├── Config/AppConfig.swift           # Reads ServerBaseURL / ApiKey from Info.plist
+├── BoardGameAppApp.swift   # @main; login screen or the Create / Records / Players / Stats tabs
+├── Config/AppConfig.swift  # reads ServerBaseURL from Info.plist
+├── Auth/                   # session, Keychain, the user's players + records and their disk snapshot
 ├── Models/
-│   ├── GameSummary.swift            # server DTO
-│   ├── GameRecord.swift             # server DTO
-│   ├── RecordDraft.swift            # create-request payload (snake_case out)
-│   └── GameCatalog.swift            # 16 hardcoded GameDefinition entries
-├── Networking/
-│   ├── APIClient.swift              # URLSession actor, snake_case codable
-│   └── APIError.swift
-└── Features/
-    ├── GamePicker/GamePickerView.swift
-    ├── CreateRecord/
-    │   ├── CreateRecordView.swift
-    │   ├── CreateRecordViewModel.swift
-    │   ├── PlayerEditorView.swift
-    │   └── EndStateFieldView.swift  # Stepper (int) / Toggle (bool) from schema
-    ├── RecordsList/RecordsListView.swift
-    └── RecordDetail/RecordDetailView.swift
+│   ├── GameCatalog.swift   # GameDefinition, and the bundled games
+│   ├── CatalogStore.swift  # merged catalog: bundled + cached + fetched
+│   ├── RemoteGame.swift    # lenient decoding of GET /api/games
+│   ├── DraftStore.swift    # unsaved sessions, one per game
+│   └── …                   # records, stats, score totals, achievements
+├── Networking/             # APIClient (URLSession actor, snake_case codable), errors
+└── Features/               # GamePicker, CreateRecord, RecordsList, RecordDetail, Players, Stats, Login
+BoardGameAppTests/          # Swift Testing
+scripts/ci/                 # catalog parity check, CI helpers
+project.yml                 # XcodeGen project definition
 ```
 
 ## First-time setup
@@ -58,7 +52,21 @@ BoardGameApp/
 
 ## Authentication
 
-The app uses **Sign in with Apple**. On success, the identity token is POSTed to `/api/auth/apple`, which returns a server JWT that gets stored in Keychain (`AuthStore` + `KeychainStore`). Every subsequent request sends it as `Authorization: Bearer <token>`. Signing out (Players tab → avatar menu → Sign Out) clears the Keychain entry and drops back to the login screen.
+The app uses **Sign in with Apple**. On success, the identity token is POSTed to `/api/auth/apple`, which returns a server JWT that gets stored in Keychain (`AuthStore` + `KeychainStore`). Every subsequent request sends it as `Authorization: Bearer <token>`. Signing out (Players tab → avatar menu → Sign Out) clears the Keychain entry, open drafts and cached records, and drops back to the login screen.
+
+Delete Account, in the same menu, removes the account and all its data on the server, then signs out.
+
+## Working offline
+
+- A new game is written to disk before it is uploaded. Without a connection it waits in the Records tab, where it can still be edited or deleted, and uploads at launch, after sign-in, on returning to the app or when the connection comes back. Retries carry an `Idempotency-Key`, so they never create duplicates.
+- Waiting games belong to one user and survive signing out; they upload when that user signs in again.
+- Unfinished new-game forms survive the app being closed. Signing out deletes them.
+- Editing or deleting a game that is already uploaded needs a connection.
+- The game filter in Records asks the server, so it covers all history.
+
+## TestFlight
+
+`Config/ExportOptions.plist.example` has the archive and upload commands. Point `SERVER_BASE_URL` at the public https server first: Release builds read `Secrets.xcconfig` too.
 
 ## Running tests
 
@@ -66,25 +74,51 @@ The app uses **Sign in with Apple**. On success, the identity token is POSTed to
 xcodebuild test \
   -project BoardGameApp.xcodeproj \
   -scheme BoardGameApp \
-  -destination 'platform=iOS Simulator,OS=26.0,name=iPhone 16'
+  -destination 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-The Swift Testing suite asserts every supported slug is present, keys are unique per game, coup carries `yearPublished = 2012`, and identity-using games have non-empty enums.
+Use any iOS 26 simulator you have; `xcrun simctl list devices available` shows them.
+
+The **Tests** workflow runs on pull requests and pushes to `main`. It builds and tests with Xcode 26, and compares the bundled games with the schemas:
+
+```bash
+python3 scripts/ci/check_catalog_parity.py    # needs ../board-game-record
+python3 -m unittest discover -s scripts/ci    # tests of the check itself
+```
+
+The check fails when a bundled game differs from its schema in keys, types, limits, identities, variants, score formula, labels or achievements. A schema without a bundled game is only a warning. In CI it uses the `board-game-record` branch with the same name, or `main` if there is none.
+
+## Where the games come from
+
+`GameCatalog.all` and `GameCatalog.find(slug:)` always give the current catalog, which `CatalogStore` puts together from:
+
+1. `GameCatalog.bundled`, the definitions compiled into the app.
+2. The last answer of `GET /api/games`, cached on disk. It replaces bundled games with the same slug and adds the ones the app doesn't know.
+
+The list is fetched at launch, after sign-in, when the app becomes active and the last answer is over an hour old, and by pulling down on the Create tab. If that fails, the catalog stays as it was.
+
+Fields and achievement conditions this version doesn't know are skipped, and the rest of the game still works. A game without artwork in the asset catalog gets a neutral picture. When a definition changes, open drafts move to it and keep what was entered. Records always show everything they hold.
 
 ## How the form is driven
 
-Each game has a `GameDefinition` in `GameCatalog.swift` that mirrors its JSON Schema in the sibling `board-game-record` repo. The definition declares:
+Each game is a `GameDefinition`, which mirrors its JSON Schema in the sibling `board-game-record` repo:
 
 - `identityOptions` — shown as a Picker if non-empty.
 - `supportsTeams` / `supportsElimination` — gate the Team Stepper and Eliminated Toggle.
-- `endStateFields` — ordered list of fields. `.integer` renders a `Stepper`; `.boolean` renders a `Toggle`. Min/max are copied from the schema.
+- `isCooperative` — one shared result and a single "Team won" switch instead of a winner per player.
+- `variantOptions` / `requiredVariantCount` — expansions or options to tick; Canvas needs exactly four.
+- `endStateFields` — ordered list of fields, optionally in groups. `.integer` renders a number field with +/- buttons, kept within min/max; `.boolean` renders a `Toggle`.
+- `scoreFormula` — when set, the form and the record show each player's total.
+- `achievements` — worked out from the end-state on saving, except the few only the player can know, which get a switch.
 
 When the user submits, the draft is serialised with snake-cased keys (to match the canonical record shape) and POSTed to `/api/records`. Server-side validation errors are surfaced inline — each JSON Pointer path becomes a readable line in the error banner.
 
 ## Adding a new game
 
-1. Land the schema in `board-game-record/games/<slug>/<slug>.schema.json`.
-2. Rebuild the server so the updated schemas are copied into resources.
-3. Add a `static let <slug> = GameDefinition(…)` entry in `GameCatalog.swift` mirroring the schema's `propertyNames.enum`, identity enum, and min/max.
-4. Append the new constant to the `GameCatalog.all` array.
-5. Extend `GameCatalogTests.swift`'s expected slug set.
+Add it to `board-game-record`, as its README describes. Once the server has deployed that, the app shows the game after its next refresh. Nothing has to change here.
+
+To give it artwork, and to have it on a first launch without a network, optionally:
+
+1. Add an image set named after the slug to `Assets.xcassets/Games`.
+2. Add a `GameDefinition` to `GameCatalog.swift`, list it in `GameCatalog.bundled`, and add the slug to the expected set in `GameCatalogTests.swift`.
+3. Run `scripts/ci/check_catalog_parity.py`, which compares it with the schema.
