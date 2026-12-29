@@ -2,17 +2,15 @@ import SwiftUI
 
 struct RecordsListView: View {
     @Environment(UserDataStore.self) private var userData
-    @State private var selectedGame: String? = nil
     @State private var mutationError: String?
 
-    private var visibleRecords: [GameRecord] {
-        guard let slug = selectedGame else { return userData.records }
-        return userData.records.filter { $0.game == slug }
-    }
+    private var filtered: FilteredRecordsStore { userData.filteredRecords }
 
     var body: some View {
         Group {
-            if userData.isHydratingRecords && userData.records.isEmpty {
+            if filtered.game != nil {
+                filteredContent
+            } else if userData.isHydratingRecords && userData.records.isEmpty {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let message = userData.errorMessage, userData.records.isEmpty {
                 ContentUnavailableView(
@@ -20,57 +18,31 @@ struct RecordsListView: View {
                     systemImage: "wifi.exclamationmark",
                     description: Text(message),
                 )
-            } else if visibleRecords.isEmpty {
+            } else if userData.records.isEmpty {
                 ContentUnavailableView(
                     "No records yet",
                     systemImage: "tray",
                     description: Text("Submit a session from the Create tab to see it here."),
                 )
             } else {
-                List {
-                    ForEach(visibleRecords) { record in
-                        NavigationLink(value: record) {
-                            RecordRow(record: record)
-                        }
-                    }
-                    .onDelete { offsets in
-                        let ids = offsets.map { visibleRecords[$0].id }
-                        Task {
-                            for id in ids {
-                                if let message = await userData.deleteRecord(id: id) {
-                                    mutationError = message
-                                }
-                            }
-                        }
-                    }
-
-                    if !userData.allRecordsLoaded && selectedGame == nil {
-                        HStack {
-                            Spacer()
-                            if userData.isLoadingMoreRecords {
-                                ProgressView()
-                            } else {
-                                Color.clear.frame(height: 1)
-                                    .onAppear {
-                                        Task { await userData.loadMoreRecords() }
-                                    }
-                            }
-                            Spacer()
-                        }
-                        .listRowSeparator(.hidden)
-                    }
-                }
+                list(of: userData.records, footer: RecordsListFooter(
+                    isLoading: userData.isLoadingMoreRecords,
+                    errorMessage: userData.loadMoreRecordsError,
+                    hasMore: !userData.allRecordsLoaded,
+                    loadMore: { await userData.loadMoreRecords() },
+                    retry: { await userData.loadMoreRecords() },
+                ))
             }
         }
         .navigationTitle("Records")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button("All games") { selectedGame = nil }
+                    Button("All games") { userData.filterRecords(byGame: nil) }
                     Divider()
                     ForEach(GameCatalog.all) { g in
                         Button {
-                            selectedGame = g.slug
+                            userData.filterRecords(byGame: g.slug)
                         } label: {
                             Label(g.displayName, image: g.slug)
                         }
@@ -83,12 +55,74 @@ struct RecordsListView: View {
         .navigationDestination(for: GameRecord.self) { record in
             RecordDetailView(record: record)
         }
-        .refreshable { await userData.refreshRecords() }
+        .refreshable {
+            if filtered.game != nil {
+                await filtered.refresh()
+            } else {
+                await userData.refreshRecords()
+            }
+        }
         .mutationErrorAlert("Couldn't delete record", message: $mutationError)
     }
 
+    @ViewBuilder
+    private var filteredContent: some View {
+        // Empty with more to come (everything loaded so far was deleted) still
+        // needs the list, whose footer fetches the next page.
+        if !filtered.records.isEmpty || filtered.hasMore {
+            list(of: filtered.records, footer: RecordsListFooter(
+                isLoading: filtered.isLoading || filtered.isLoadingMore,
+                errorMessage: filtered.errorMessage,
+                hasMore: filtered.hasMore,
+                loadMore: { await filtered.loadMore() },
+                retry: { await filtered.retry() },
+            ))
+        } else if filtered.isLoading {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let message = filtered.errorMessage {
+            ContentUnavailableView {
+                Label("Couldn't load records", systemImage: "wifi.exclamationmark")
+            } description: {
+                Text(message)
+            } actions: {
+                Button("Retry") {
+                    Task { await filtered.retry() }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } else {
+            ContentUnavailableView(
+                "No \(filterLabel) records",
+                systemImage: "tray",
+                description: Text("You haven't recorded a session of this game yet."),
+            )
+        }
+    }
+
+    private func list(of records: [GameRecord], footer: RecordsListFooter) -> some View {
+        List {
+            ForEach(records) { record in
+                NavigationLink(value: record) {
+                    RecordRow(record: record)
+                }
+            }
+            .onDelete { offsets in
+                let ids = offsets.map { records[$0].id }
+                Task {
+                    for id in ids {
+                        if let message = await userData.deleteRecord(id: id) {
+                            mutationError = message
+                        }
+                    }
+                }
+            }
+
+            footer
+        }
+    }
+
     private var filterLabel: String {
-        guard let slug = selectedGame else { return "All" }
+        guard let slug = filtered.game else { return "All" }
         return GameCatalog.find(slug: slug)?.displayName ?? slug
     }
 }

@@ -22,6 +22,11 @@ final class UserDataStore {
     var isHydratingRecords: Bool = false
     var isLoadingMoreRecords: Bool = false
     var errorMessage: String?
+    /// Why older records couldn't be loaded. While set, the list offers a retry
+    /// instead of loading on scroll.
+    private(set) var loadMoreRecordsError: String?
+    /// The Records tab's single-game list, paged independently of `records`.
+    let filteredRecords: FilteredRecordsStore
 
     /// Last persisted snapshot wall-clock time. Views can show it as a
     /// "Last updated …" footer if they want.
@@ -54,6 +59,8 @@ final class UserDataStore {
     /// Records created since the latest refresh started. That refresh's response
     /// may predate them.
     @ObservationIgnored private var recordIDsCreatedSinceRefresh: Set<UUID> = []
+    /// Same for edits: a page in flight may carry the version before the edit.
+    @ObservationIgnored private var recordsEditedSinceRefresh: [UUID: GameRecord] = [:]
 
     private var session: AuthSession?
     /// Changes whenever a session starts or ends. Async work captures it before
@@ -67,6 +74,7 @@ final class UserDataStore {
     init(api: APIClient = .shared, snapshots: SnapshotCache = SnapshotCache()) {
         self.api = api
         self.snapshots = snapshots
+        filteredRecords = FilteredRecordsStore(api: api)
     }
 
     func attach(session: AuthSession?) async {
@@ -100,6 +108,9 @@ final class UserDataStore {
         recordsGeneration += 1
         deletedRecordIDs = []
         recordIDsCreatedSinceRefresh = []
+        recordsEditedSinceRefresh = [:]
+        filteredRecords.select(game: nil)
+        loadMoreRecordsError = nil
         errorMessage = nil
         playersLastLoadedAt = nil
         recordsLastLoadedAt = nil
@@ -148,6 +159,7 @@ final class UserDataStore {
         isHydratingRecords = true
         defer { if generation == sessionGeneration { isHydratingRecords = false } }
         recordIDsCreatedSinceRefresh = []
+        recordsEditedSinceRefresh = [:]
         do {
             let page = try await api.listRecordsPage(limit: Self.initialRecordsPageSize)
             guard generation == sessionGeneration else { return }
@@ -156,13 +168,17 @@ final class UserDataStore {
             appendRecords(from: page)
             recordsGeneration += 1
             recordsLastLoadedAt = Date()
+            loadMoreRecordsError = nil
             saveSnapshot()
         } catch let apiError as APIError {
             guard generation == sessionGeneration else { return }
             errorMessage = apiError.errorDescription
+            // Without a cursor, loading more means refreshing (see loadMoreRecords).
+            if nextRecordsCursor == nil, !allRecordsLoaded { loadMoreRecordsError = errorMessage }
         } catch {
             guard generation == sessionGeneration else { return }
             errorMessage = error.localizedDescription
+            if nextRecordsCursor == nil, !allRecordsLoaded { loadMoreRecordsError = errorMessage }
         }
     }
 
@@ -173,6 +189,7 @@ final class UserDataStore {
         guard !isLoadingMoreRecords, !allRecordsLoaded, session != nil else { return }
         let generation = sessionGeneration
         isLoadingMoreRecords = true
+        loadMoreRecordsError = nil
         defer { if generation == sessionGeneration { isLoadingMoreRecords = false } }
         guard let cursor = nextRecordsCursor else {
             // Only snapshot records so far, so there is no position to continue from.
@@ -185,11 +202,11 @@ final class UserDataStore {
             guard generation == sessionGeneration, pageGeneration == recordsGeneration else { return }
             appendRecords(from: page)
         } catch let apiError as APIError {
-            guard generation == sessionGeneration else { return }
-            errorMessage = apiError.errorDescription
+            guard generation == sessionGeneration, pageGeneration == recordsGeneration else { return }
+            loadMoreRecordsError = apiError.errorDescription
         } catch {
-            guard generation == sessionGeneration else { return }
-            errorMessage = error.localizedDescription
+            guard generation == sessionGeneration, pageGeneration == recordsGeneration else { return }
+            loadMoreRecordsError = error.localizedDescription
         }
     }
 
@@ -197,7 +214,8 @@ final class UserDataStore {
     /// (the local copy may carry a newer edit) and ones deleted meanwhile.
     private func appendRecords(from page: RecordsPage) {
         let known = deletedRecordIDs.union(records.map(\.id))
-        records.append(contentsOf: page.records.filter { !known.contains($0.id) })
+        let new = page.records.filter { !known.contains($0.id) }
+        records.append(contentsOf: new.map { recordsEditedSinceRefresh[$0.id] ?? $0 })
         nextRecordsCursor = page.nextCursor
         allRecordsLoaded = page.nextCursor == nil
     }
@@ -222,12 +240,17 @@ final class UserDataStore {
         // A refresh may have fetched it before the create call returned.
         records.removeAll { $0.id == record.id }
         records.insert(record, at: 0)
+        filteredRecords.prepend(record)
     }
 
     func replaceRecord(_ record: GameRecord) {
+        filteredRecords.replace(record)
+        recordsEditedSinceRefresh[record.id] = record
         if let idx = records.firstIndex(where: { $0.id == record.id }) {
             records[idx] = record
-        } else {
+        } else if !filteredRecords.contains(recordID: record.id) {
+            // (One that only the filtered list holds is older than what's loaded
+            // here, and arrives in its place when paging reaches it.)
             // Edge case: editing a record we don't currently have locally.
             // Prepend so the user sees their change immediately.
             records.insert(record, at: 0)
@@ -237,6 +260,7 @@ final class UserDataStore {
     func remove(recordID: UUID) {
         deletedRecordIDs.insert(recordID)
         records.removeAll { $0.id == recordID }
+        filteredRecords.remove(recordID: recordID)
     }
 
     /// API call + local prune in one place so the views don't have to
