@@ -115,21 +115,24 @@ jobs:
         run: |
           python3 scripts/ci/demo_server.py 18080 &
           server=$!
-          status=0
-          xcodebuild test \
-            -project BoardGameApp.xcodeproj -scheme BoardGameAppScreens \
-            -destination "id=$SIMULATOR_UDID" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -resultBundlePath "$RUNNER_TEMP/xcode/Screens.xcresult" \
-            -parallel-testing-enabled NO \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
-            > "$RUNNER_TEMP/xcode/screens.log" 2>&1 || status=$?
-          kill "$server"
-          python3 scripts/ci/summarize_xcodebuild.py \
-            "$RUNNER_TEMP/xcode/screens.log" "$RUNNER_TEMP/xcode/Screens.xcresult"
-          python3 scripts/ci/export_screenshots.py \
-            "$RUNNER_TEMP/xcode/Screens.xcresult" "$RUNNER_TEMP/screenshots" || status=1
-          exit "$status"
+          trap 'kill "$server"' EXIT
+          failed=0
+          for appearance in light dark; do
+            xcrun simctl ui "$SIMULATOR_UDID" appearance "$appearance"
+            log="$RUNNER_TEMP/xcode/screens-$appearance.log"
+            result="$RUNNER_TEMP/xcode/Screens-$appearance.xcresult"
+            TEST_RUNNER_APPEARANCE=$appearance xcodebuild test \
+              -project BoardGameApp.xcodeproj -scheme BoardGameAppScreens \
+              -destination "id=$SIMULATOR_UDID" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -resultBundlePath "$result" \
+              -parallel-testing-enabled NO \
+              CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+              > "$log" 2>&1 || failed=1
+            python3 scripts/ci/summarize_xcodebuild.py "$log" "$result"
+            python3 scripts/ci/export_screenshots.py "$result" "$RUNNER_TEMP/screenshots" || failed=1
+          done
+          exit "$failed"
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v7
