@@ -5,6 +5,7 @@ struct CreateRecordView: View {
     @State private var earnedAchievements: [(playerName: String, achievement: GameAchievement)] = []
     @State private var showingAchievements = false
     @State private var showingResetConfirm = false
+    @State private var submittedDraft = SubmittedDraft()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.timeZone) private var timeZone
     @Environment(UserDataStore.self) private var userData
@@ -21,6 +22,9 @@ struct CreateRecordView: View {
     private var isEditing: Bool { editing != nil }
 
     private var model: CreateRecordViewModel {
+        // Once saved, keep rendering the saved draft: asking the store again
+        // would silently re-create the draft that was just discarded.
+        if let submitted = submittedDraft.model { return submitted }
         if let editing {
             return draftStore.editingDraft(for: game, record: editing)
         }
@@ -153,24 +157,19 @@ struct CreateRecordView: View {
                         Text("Save")
                     }
                 }
-                .disabled(!model.canSubmit)
+                .disabled(!model.canSubmit || submittedDraft.model != nil)
             }
         }
         .onChange(of: model.didSubmit) { _, record in
             if let record {
                 if isEditing {
                     userData.replaceRecord(record)
-                    if let editing {
-                        draftStore.discard(slug: "edit_\(editing.id.uuidString)")
-                    }
                 } else {
                     userData.prependRecord(record)
-                    draftStore.discard(slug: game.slug)
                 }
+                let achieved = submittedDraft.finish(model, in: draftStore)
                 Task { await userData.refreshPlayers() }
 
-                let achieved = AchievementsRevealView.check(
-                    game: model.game, players: model.players)
                 if achieved.isEmpty {
                     dismiss()
                 } else {
