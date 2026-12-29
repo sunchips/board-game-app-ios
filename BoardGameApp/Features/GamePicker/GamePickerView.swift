@@ -100,7 +100,7 @@ private struct GameCard: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
-        .background(.background)
+        .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.1), radius: 4, y: 2)
     }
